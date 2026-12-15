@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.tar.gz
+.env.local
+.env.*.local
+ranks-grid.png
+.env.production
