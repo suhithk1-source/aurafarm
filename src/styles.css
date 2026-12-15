@@ -645,9 +645,10 @@ button { font: inherit; color: inherit; }
 .cmp-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 26px; }
 .cmp-head h3 { margin: 0; font-family: var(--display); font-weight: 750; font-variation-settings: 'SOFT' 100; font-size: 16px; color: var(--forest); }
 .cmp-live { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); white-space: nowrap; }
-.cmp-live i { width: 6px; height: 6px; border-radius: 50%; background: #6f9a5a; box-shadow: 0 0 0 0 rgba(111, 154, 90, 0.5); animation: cmp-pulse 2.4s ease-out infinite; }
+/* Static on purpose: a looping animation here repaints the blurred glass panel over the
+   live 3D canvas every frame, which flickers on some Mac GPUs. */
+.cmp-live i { width: 6px; height: 6px; border-radius: 50%; background: #6f9a5a; box-shadow: 0 0 0 2px rgba(111, 154, 90, 0.18); }
 .cmp-live.stale i { background: var(--gold-deep); animation: none; }
-@keyframes cmp-pulse { 0% { box-shadow: 0 0 0 0 rgba(111, 154, 90, 0.5); } 70%, 100% { box-shadow: 0 0 0 6px rgba(111, 154, 90, 0); } }
 .cmp-chart { position: relative; height: 96px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; align-items: end; border-bottom: 1.5px solid rgba(48, 75, 56, 0.22); }
 .cmp-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(48, 75, 56, 0.12); pointer-events: none; }
 .cmp-grid em { position: absolute; right: 0; top: -13px; font-style: normal; font-size: 9px; font-weight: 700; color: rgba(107, 106, 92, 0.75); }
@@ -679,8 +680,10 @@ button { font: inherit; color: inherit; }
 .cmp-bar.grow { animation: cmp-grow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @keyframes cmp-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .cmp-you { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); font-size: 9.5px; font-weight: 800; letter-spacing: 0.12em; color: var(--gold-deep); pointer-events: none; }
+/* Inside the chart (never above it), so a scrolled panel can't clip it. */
 .cmp-tip {
   position: absolute;
+  top: -14px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 3;
@@ -707,14 +710,14 @@ button { font: inherit; color: inherit; }
 .cmp-axis span { text-align: center; font-size: 9px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
 .cmp-axis span.mine { color: var(--gold-deep); }
 .cmp-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 0; }
-.cmp-row div { display: flex; flex-direction: column-reverse; align-items: center; padding: 6px 4px; border-radius: 12px; background: rgba(255, 255, 255, 0.4); }
-.cmp-row dt { font-size: 10px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.2; }
-.cmp-row dd { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cmp-row div { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 7px 4px 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.4); }
+.cmp-row b { font-size: 17px; line-height: 1.25; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cmp-row span { font-size: 10px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.2; }
 .cmp-rare { margin: 6px 0 0; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--purple); }
 .cmp-note { margin: 6px 0 0; text-align: center; font-size: 11.5px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .cmp-bar, .cmp-bar.grow { animation: none; transition: none; }
-  .cmp-live i, .compare[aria-busy='true'] .cmp-status { animation: none; }
+  .compare[aria-busy='true'] .cmp-status { animation: none; }
 }
 
 .toast {

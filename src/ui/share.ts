@@ -133,7 +133,9 @@ export async function shareHarvest(image: Promise<Blob>, text: string, day: numb
   if (canShareFiles) {
     try {
       const file = new File([await image], name, { type: 'image/png' });
-      await nav.share({ files: [file], text, title: `AuraFarm · Daily Harvest #${day}` });
+      // No `title`: several targets (macOS Messages, Notes) prepend it to the text, which
+      // already starts with the same line, so it would appear twice.
+      await nav.share({ files: [file], text });
       return { kind: 'done', message: 'Shared' };
     } catch (e) {
       if ((e as Error).name === 'AbortError') return { kind: 'done', message: 'Share cancelled' };

@@ -329,8 +329,8 @@ await test('stats: percentile excludes self, ties are not outgrown, bins and hig
   assert.match(tip, /1 player\b/);
   assert.equal(await mine.count(), 1);
   // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; rank share 3/7 → 43%.
-  assert.match(t, /Daily average\s*11\b/);
-  assert.match(t, /Achieved your rank\s*43%/);
+  assert.match(t, /\b11\s*Daily average/);
+  assert.match(t, /43%\s*Achieved your rank/);
 });
 
 await test('stats: refresh and revisit never double-count; other days stay separate', async (page) => {
@@ -421,6 +421,23 @@ await test('stats: mobile tap shows the tooltip', async (page) => {
   await page.locator('.results-title').tap();
   assert.equal(await page.locator('.cmp-tip').count(), 0, 'tapping elsewhere closes it');
 }, { ...devices['iPhone 13'] });
+
+await test('stats: native share sheet gets the heading line once (no separate title)', async (page) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async (d) => { window.__shared = { title: d.title ?? null, text: d.text, files: d.files?.length ?? 0 }; };
+  });
+  await seed(page, [5]);
+  await finishWith(page, 4);
+  await page.waitForSelector('.cmp-headline');
+  await page.click('text=Share Harvest');
+  await page.waitForFunction(() => window.__shared, null, { timeout: 15000 });
+  const sh = await af(page, () => window.__shared);
+  assert.equal(sh.title, null);
+  assert.equal(sh.files, 1, 'image attached');
+  assert.equal(sh.text.match(/AuraFarm · Daily Harvest #\d+/g).length, 1, sh.text);
+  assert.match(sh.text, /Outgrew 0% of today’s farmers/);
+});
 
 await browser.close();
 server.kill();

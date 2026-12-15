@@ -86,6 +86,17 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
   const chartRef = useRef<HTMLDivElement>(null);
   const pointer = useRef('mouse');
 
+  // A tapped bar's tooltip sits at the top of the chart: bring the whole chart into view
+  // if the panel is scrolled so that its top is hidden.
+  useEffect(() => {
+    if (active === null || pointer.current === 'mouse') return;
+    const el = chartRef.current;
+    const panel = el?.closest('.results');
+    if (!el || !panel) return;
+    const gap = el.getBoundingClientRect().top - 24 - panel.getBoundingClientRect().top;
+    if (gap < 0) panel.scrollBy({ top: gap, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [active]);
+
   // Tap outside the chart closes a tooltip opened by tapping.
   useEffect(() => {
     if (active === null) return;
@@ -173,7 +184,7 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
                   {isMine && <span className="cmp-you">YOU</span>}
                 </button>
                 {active === i && (
-                  <div className={`cmp-tip${i < 2 ? ' left' : i > 6 ? ' right' : ''}`} role="tooltip" style={{ bottom: `calc(${b.count ? h : 0}% + ${isMine ? 22 : 10}px)` }}>
+                  <div className={`cmp-tip${i < 2 ? ' left' : i > 6 ? ' right' : ''}`} role="tooltip">
                     <strong>{b.name}</strong>
                     <span>{b.range}</span>
                     <span><b>{b.pct}%</b> of today’s farmers</span>
@@ -191,11 +202,11 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
         </div>
       </div>
 
-      <dl className="cmp-row">
-        <div><dt>Your harvest</dt><dd>{cmp.myScore}</dd></div>
-        <div><dt>Daily average</dt><dd>{cmp.mean.toFixed(cmp.mean < 10 && cmp.mean % 1 ? 1 : 0)}</dd></div>
-        <div><dt>Achieved your rank</dt><dd>{mine.pct}%</dd></div>
-      </dl>
+      <div className="cmp-row">
+        <div><b>{cmp.myScore}</b><span>Your harvest</span></div>
+        <div><b>{cmp.mean.toFixed(cmp.mean < 10 && cmp.mean % 1 ? 1 : 0)}</b><span>Daily average</span></div>
+        <div><b>{mine.pct}%</b><span>Achieved your rank</span></div>
+      </div>
       {rare && (
         <p className="cmp-rare">
           Only {mine.pct < 1 ? 'under 1' : mine.pct}% of today’s farmers reached {mine.name}.
