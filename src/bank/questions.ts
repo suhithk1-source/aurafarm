@@ -5,6 +5,7 @@ import { FOODS } from './lex/foods';
 import { GAMES_TABLE, HOBBIES, INSTRUMENTS, MISC, PROFESSIONS, SPORTS } from './lex/activities';
 import { MOVIES } from './lex/movies';
 import { OBJECTS } from './lex/objects';
+import { EXTRA_REJECTS, MORE_ANSWERS, MORE_ANSWERS_2 } from './more';
 import type { QuestionDef, Topic } from './types';
 
 /*
@@ -802,3 +803,12 @@ const MORE: Record<string, string> = {
 };
 
 for (const q of QUESTIONS) if (MORE[q.id]) q.extra = q.extra ? `${q.extra}\n${MORE[q.id]}` : MORE[q.id];
+for (const q of QUESTIONS) {
+  const more = [...(MORE_ANSWERS[q.id] ?? []), ...(MORE_ANSWERS_2[q.id] ?? [])];
+  if (more.length) {
+    const lines = more.map((m) => `${m} : `).join('\n');
+    q.extra = q.extra ? `${q.extra}\n${lines}` : lines;
+  }
+  const no = EXTRA_REJECTS[q.id];
+  if (no) q.rejects = [...(q.rejects ?? []), ...no];
+}

@@ -157,6 +157,8 @@ export function answerValidator(): Promise<Validator | null> {
       return v;
     }
     if (q.has('debug') && q.get('validator') === 'off') return null;
+    // Off unless the build opts in (VITE_ANSWER_CHECKER=on): the AI checker has a running cost.
+    if (import.meta.env.VITE_ANSWER_CHECKER !== 'on') return null;
     const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
     const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
     if (!url || !key) return null;

@@ -37,7 +37,7 @@ src/
     normalize.ts         text normalization, plurals, describing words, answer keys
     matcher.ts           entity resolution and conservative autocorrect
     engine.ts            season rounds, duplicates, pending answers, scoring, replay
-    validator.ts         client for the answer checker (Supabase Edge Function)
+    validator.ts         client for the optional answer checker (off unless VITE_ANSWER_CHECKER=on)
     daily.ts             day number, reset time (midnight New York), harvest schedule
     growth.ts            what each correct answer adds to the farm
     storage.ts           localStorage persistence (records, history, prefs)
@@ -58,7 +58,7 @@ src/
   App.tsx                game flow (phases, timers, restore)
 supabase/
   migrations/*.sql       tables, indexes, access policies, submit/stats functions, answer database
-  functions/validate-answer/   the answer checker: rules → answer database → AI judge
+  functions/validate-answer/   optional AI answer checker (not deployed; off by default)
   tests/                 auth stub + SQL behaviour tests
 scripts/
   stats-seed.ts          prints SQL for scoring rules, the schedule and the question bank
@@ -91,7 +91,7 @@ Feedback for each submission:
 - **Not quite**: a real, recognized entity that doesn't fit the category (e.g. "Napoleon Dynamite" for DiCaprio films).
 - **Already answered**: the same entity was already accepted this season.
 - **Not recognized**: nothing matched with enough confidence, or the input is ambiguous (e.g. "Korea").
-- **Checking…**: on open questions, an answer that isn't on the list yet goes to the answer checker while play continues. If it's accepted it counts for the season and moment it was typed; otherwise it doesn't count. See [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md).
+- **Answer lists**: every question's list is the judge. Open questions list at least 50 answers each, with plurals, describing words and small typos handled. An answer that isn't listed shows as not recognized. See [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md).
 
 The game shows no hints and no count of remaining answers. After the harvest, the review shows the full list for each season.
 
@@ -136,7 +136,7 @@ See **[docs/ANSWER_SETS.md](docs/ANSWER_SETS.md)** for every category, its answe
 
 The result is conservative: typos like "intersteller", "michael jordon" and "south koera" are corrected, while short or near-miss inputs are rejected.
 
-Bank questions add: plurals ("mugs" → mug, "knives" → knife), describing words ("big red mug", "a pair of socks"), dictionary word lists for spelling questions, and stricter autocorrect on open questions. Answers an open question doesn't list go to the answer checker (see [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#how-an-answer-is-judged)).
+Bank questions add: plurals ("mugs" → mug, "knives" → knife), describing words ("big red mug", "a pair of socks"), dictionary word lists for spelling questions, and stricter autocorrect on open questions. Answers a question doesn't list are not recognized (see [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#how-an-answer-is-judged)).
 
 ## Ranks
 
@@ -269,7 +269,7 @@ Artifact database layout: `stats/d<day>` → `{ entries: { <resultId>: correct }
    VITE_SUPABASE_URL=https://<project>.supabase.co VITE_SUPABASE_ANON_KEY=<anon public key> npm run build
    ```
    Only the **anon** key goes in the build. Never put the `service_role` key in the frontend. `@supabase/supabase-js` is bundled but only used when these are set.
-5. **Optional: the answer checker** for open questions. Run `supabase/migrations/20261216000000_answer_validation.sql`, deploy `supabase/functions/validate-answer` and add the `ANTHROPIC_API_KEY` secret. Steps and costs: [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#setting-up-the-answer-checker-optional). Without it, open questions count listed answers only.
+5. **Not needed: the AI answer checker.** It's off by default because it costs money per answer; the game judges answers from its lists. If you ever want it: [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#the-ai-answer-checker-off-by-default).
 6. **Deploy `dist/`** to any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages). Paths are relative, so a sub-path works.
 
 Test the SQL locally (needs Postgres 14+ and a role that can create databases):
@@ -298,7 +298,7 @@ The game runs in the browser, so the server can check that a result is **possibl
 - **Answer sets are snapshots** (see docs/ANSWER_SETS.md). Results after the snapshot date aren't included, e.g. the 2026 World Cup, 2026 Wimbledon, the 2025–26 NBA season, Dow changes after June 2025 and films after the dates listed.
 - **Recognition is conservative.** Heavy misspellings or unusual nicknames may come back as not recognized rather than guessed.
 - **Difficulty is hand-rated** (1–3 per question), not measured from play data.
-- **Open questions need the checker to go beyond their lists.** Without it (including the claude.ai build), an unlisted but correct answer shows as not recognized. Each open question lists 40+ answers to keep that rare, and checked answers can be promoted into the bank.
+- **Only listed answers count.** An unlisted but correct answer shows as not recognized. Each open question lists at least 50 answers (median about 75) to keep that rare; add more to `src/bank/more.ts` as you spot gaps.
 - **The AI judge can be wrong.** Confident decisions are shared at once; editors can review and overrule any of them (docs/QUESTION_BANK.md › Reviewing answers).
 - **WebGL is required.** Very old devices fall back to lower resolution but are not otherwise supported.
 - **The earlier source wasn't available**, so V2 is a rewrite. It ports behaviour recovered from the v1 build: the daily epoch, matcher design, share flow and storage migration.

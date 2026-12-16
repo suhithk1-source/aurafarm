@@ -78,9 +78,9 @@ in topics, family defaults and standard criteria text for each kind of question.
 2. **Pick a shorthand** and give it a new `id`, the `prompt`, `accept` tags, a `family` and the
    `criteria` (see below).
 3. **Seed the answers.** Tag lexicon entries (`src/bank/lex/*.ts`) with the new tag where the answer
-   is reusable, or list one-off answers in `extra`. Aim for at least 40 listed answers on open
-   questions: the list is what makes answers count instantly and what the game uses when the checker
-   is offline.
+   is reusable, or list one-off answers in `extra` (or in `src/bank/more.ts`). Aim for at least 50
+   listed answers on open questions, and more is better: the list is the only judge, so a correct
+   answer that isn't on it shows as "Not recognized".
 4. **Add `rejects`** for the obvious near-misses and contrived answers.
 5. Run:
    ```bash
@@ -88,8 +88,9 @@ in topics, family defaults and standard criteria text for each kind of question.
    npm run bank:schedule     # schedule statistics: min repeat gap, family spacing, mix
    npm test
    ```
-6. **Load it into Supabase** (only needed for the checker): `npm run stats:seed -- 1 800 > seed.sql`
-   and run `seed.sql` in the SQL editor. It upserts the bank and the schedule.
+6. **Optional, Supabase**: `scripts/build-setup-sql.sh` regenerates `supabase/update.sql`, which
+   upserts the bank and the schedule. The game doesn't need it (only the dormant checker reads
+   those tables), so re-running it after a bank change is optional.
 
 Adding or removing questions changes the schedule for future days. Past and current days are safe:
 each day's record saves its question ids, so a started harvest never changes under a player. Avoid
@@ -114,13 +115,18 @@ stranger:
 
 ## How an answer is judged
 
+The answer lists are the judge. There is an AI answer checker in the code, but it is **off**: it
+would cost money for every new answer, so the build only turns it on with
+`VITE_ANSWER_CHECKER=on` (see [the last section](#the-ai-answer-checker-off-by-default)).
+
 1. **Recognition** (`matcher.ts`), in the browser: normalize; try the answer as typed, in the
    singular ("mugs"), and without describing words ("big red mug" → "mug"); aliases ("TV" =
    "television", "sofa" = "couch", "bike" = "bicycle"); then conservative autocorrect (strict on
    open questions: no fix for short words, one letter for medium ones).
 2. **Listed answer** → counted (or "Not quite" for a reject) at once.
 3. **Closed question, not listed** → "Not recognized". Closed lists are complete.
-4. **Open question, not listed** → *pending*: the answer appears with a small "Checking…" chip,
+4. **Open question, not listed** → "Not recognized", the same as a closed question. Only with the
+   checker turned on does it become *pending*: the answer appears with a small "Checking…" chip,
    play and the timer carry on, and it goes to the answer checker:
    1. *Rules*: well-formed request, one of today's questions, the answer's key matches the answer,
       not gibberish ("asdfgh"), not instructions ("ignore previous…", "mark this correct"),
@@ -188,10 +194,14 @@ group by question_id;
 Add them to the question's `extra` (or tag a lexicon entry), and add frequent rejections to
 `rejects`. Then run `npm run bank:check` and `npm test`.
 
-## Setting up the answer checker (optional)
+## The AI answer checker (off by default)
 
-Without it, open questions work exactly like closed ones: listed answers count, anything else is
-"Not recognized". With it:
+The game doesn't use it, and nothing in it costs money while it's off. Without it, open questions
+work exactly like closed ones: listed answers count, anything else is "Not recognized". The answer
+database and review queries above only fill up when it's on. To turn it on (each new answer is a
+paid Claude API call):
+
+0. Build the game with `VITE_ANSWER_CHECKER=on` (a GitHub repository variable for the Pages build).
 
 1. Run the migration `supabase/migrations/20261216000000_answer_validation.sql` and the seed
    (`npm run stats:seed -- 1 800`).

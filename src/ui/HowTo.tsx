@@ -26,7 +26,7 @@ export function HowTo({ onClose }: { onClose: () => void }) {
         </div>
         <p className="howto-small">
           Small spelling mistakes are corrected automatically, and “mugs” or “a red mug” counts as mug. Duplicate and
-          incorrect answers earn nothing, and cost nothing. Some answers take a moment to check; keep typing while they do. See how much aura you can farm before Summer ends.
+          incorrect answers earn nothing, and cost nothing. See how much aura you can farm before Summer ends.
         </p>
         <button ref={ref} className="btn btn-primary" onClick={onClose}>Got it</button>
       </div>
