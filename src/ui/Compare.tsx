@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { compare, type HarvestComparison } from '../stats/compute';
-import { flushQueue, sentState, statsBackend } from '../stats/client';
+import { flushQueue, resendIfMissing, sentState, statsBackend } from '../stats/client';
 import { harvestIdForDay } from '../stats/types';
 
 /** How often to refresh while the results are on screen and the tab is visible. */
@@ -41,7 +41,12 @@ export function useHarvestStats(day: number, myScore: number): StatsState {
         const backend = await withTimeout(statsBackend(), TIMEOUT_MS);
         if (!backend) throw new Error('no statistics backend');
         await withTimeout(flushQueue(), TIMEOUT_MS).catch(() => undefined);
-        const snap = await withTimeout(backend.fetch(harvestId), TIMEOUT_MS);
+        let snap = await withTimeout(backend.fetch(harvestId), TIMEOUT_MS);
+        // Sent earlier but no longer in the store (e.g. the day's results were reset): send it again.
+        if (snap.mine === null && resendIfMissing(harvestId)) {
+          await withTimeout(flushQueue(), TIMEOUT_MS).catch(() => undefined);
+          snap = await withTimeout(backend.fetch(harvestId), TIMEOUT_MS);
+        }
         if (!alive) return;
         last.current = compare(snap, myScore);
         setState({ status: 'ready', cmp: last.current, stale: false });
@@ -123,7 +128,8 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
   }
 
   const { cmp, stale } = state;
-  const first = cmp.others === 0;
+  const first = cmp.first;
+  const alone = cmp.others === 0 && !first;
   const max = Math.max(...cmp.bins.map((b) => b.share));
   // A light axis: one guide at a round percentage at or above the tallest bar.
   const top = Math.min(100, Math.max(10, Math.ceil((max * 100) / 10) * 10));
@@ -139,6 +145,11 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
         <>
           <p className="cmp-headline">You’re the first farmer to finish today’s harvest!</p>
           <p className="cmp-sub">More results will appear as other farmers finish.</p>
+        </>
+      ) : alone ? (
+        <>
+          <p className="cmp-headline">No other harvests to compare with yet.</p>
+          <p className="cmp-sub">Your harvest hasn’t reached today’s statistics yet. Results update as farmers finish.</p>
         </>
       ) : (
         <>

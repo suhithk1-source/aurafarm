@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AURA_PER_ANSWER, RANKS, rankFor } from '../src/config';
 import { compare, displayPercentile, rankBins, wholePercents } from '../src/stats/compute';
 import { validateResult } from '../src/stats/validate';
+import { comparisonLine } from '../src/ui/share';
 import { MemoryBackend } from '../src/stats/memory';
 import { ArtifactDbBackend, ReadOnlyError, type ArtifactDb } from '../src/stats/artifactDb';
 import { RejectedError, SupabaseBackend, type SupabaseLike } from '../src/stats/supabase';
@@ -64,6 +65,16 @@ describe('percentile', () => {
     expect(c.percentile).toBeNull();
     expect(c.percentileLabel).toBeNull();
     expect(c.bins[6].count).toBe(1);
+  });
+  it('is "first" only when the store holds the player\'s result and no one else\'s', () => {
+    expect(compare(snap([32], 32), 32).first).toBe(true);
+    // Not stored (offline, rejected, reset): added locally, but never claimed as first.
+    const local = compare(snap([]), 19);
+    expect([local.total, local.others, local.first, local.counted]).toEqual([1, 0, false, false]);
+    expect(comparisonLine(local)).toBeNull();
+    expect(comparisonLine(compare(snap([32], 32), 32))).toMatch(/^First farmer/);
+    expect(compare(snap([10, 19], 19), 19).first).toBe(false);
+    expect(comparisonLine(compare(snap([10, 19], 19), 19))).toMatch(/^Outgrew 100%/);
   });
   it('two players', () => {
     expect(compare(snap([32, 10], 32), 32).percentileLabel).toBe(100);

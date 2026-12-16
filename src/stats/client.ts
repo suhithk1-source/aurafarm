@@ -10,6 +10,8 @@ import { validateResult } from './validate';
 const QUEUE_KEY = 'aurafarm:v2:stats-queue';
 const SENT_KEY = 'aurafarm:v2:stats-sent';
 const PLAYER_KEY = 'aurafarm:v2:player';
+/** The last result sent for each harvest, so it can be sent again if the store loses it. */
+const LAST_KEY = 'aurafarm:v2:stats-last';
 
 type SentState = 'stored' | 'exists' | 'readonly' | 'rejected';
 
@@ -100,6 +102,7 @@ export function statsBackend(): Promise<StatsBackend | null> {
 export function resetStatsClient() {
   backendP = null;
   flushing = null;
+  resent.clear();
 }
 
 /* ───────── submission queue ───────── */
@@ -118,7 +121,27 @@ export function queueResult(r: HarvestResult) {
   const q = read<HarvestResult[]>(QUEUE_KEY, []).filter((x) => x.harvestId !== r.harvestId);
   q.push(r);
   write(QUEUE_KEY, q);
+  write(LAST_KEY, { ...read<Record<string, HarvestResult>>(LAST_KEY, {}), [r.harvestId]: r });
   void flushQueue();
+}
+
+const resent = new Set<string>();
+
+/**
+ * The store says it doesn't hold this player's result although it was stored before (the
+ * day's results were reset, say). Queue it again, once per page load. True if queued.
+ */
+export function resendIfMissing(harvestId: string): boolean {
+  const state = sentState(harvestId);
+  if ((state !== 'stored' && state !== 'exists') || resent.has(harvestId)) return false;
+  const r = read<Record<string, HarvestResult>>(LAST_KEY, {})[harvestId];
+  if (!r) return false;
+  resent.add(harvestId);
+  const sent = read<Record<string, SentState>>(SENT_KEY, {});
+  delete sent[harvestId];
+  write(SENT_KEY, sent);
+  write(QUEUE_KEY, [...read<HarvestResult[]>(QUEUE_KEY, []).filter((x) => x.harvestId !== harvestId), r]);
+  return true;
 }
 
 let flushing: Promise<void> | null = null;

@@ -144,12 +144,52 @@ export function stripModifiers(n: string): string {
   return s !== n ? s : '';
 }
 
+const VOWEL = /[aeiou]/;
+/** A short word ending consonant-vowel-consonant doubles its last letter: knit → knitting. */
+const doubles = (w: string) => /[^aeiou][aeiou][bdgklmnprt]$/.test(w) && w.length <= 5;
+
+/**
+ * Other forms of the last word as an activity, a doer or a verb: "knit" ↔ "knitting",
+ * "bake" ↔ "baking", "swim" ↔ "swimming", "farmer" ↔ "farming". Over-generates on purpose:
+ * a form only counts if it is an answer the question lists.
+ */
+export function wordForms(n: string): string[] {
+  const i = n.lastIndexOf(' ');
+  const head = i >= 0 ? n.slice(0, i + 1) : '';
+  const w = n.slice(i + 1);
+  const out: string[] = [];
+  const stems = (s: string) => {
+    const r = [s];
+    if (/(.)\1$/.test(s) && !/(ll|ss|ff|zz)$/.test(s)) r.push(s.slice(0, -1)); // knitt → knit
+    if (!/[aeiouy]$/.test(s)) r.push(`${s}e`); // bak → bake
+    return r;
+  };
+  if (w.length >= 6 && w.endsWith('ing') && VOWEL.test(w.slice(0, -3))) {
+    for (const s of stems(w.slice(0, -3))) out.push(s, s.endsWith('e') ? `${s}r` : `${s}er`);
+  } else if (w.length >= 5 && w.endsWith('er') && VOWEL.test(w.slice(0, -2))) {
+    for (const s of stems(w.slice(0, -2))) out.push(s, s.endsWith('e') ? `${s.slice(0, -1)}ing` : `${s}ing`);
+  } else if (w.length >= 3 && VOWEL.test(w) && !w.endsWith('ing')) {
+    const base = w.endsWith('e') && !w.endsWith('ee') ? w.slice(0, -1) : w;
+    out.push(`${base}ing`, w.endsWith('e') ? `${w}r` : `${w}er`);
+    if (doubles(w)) out.push(`${w}${w.slice(-1)}ing`, `${w}${w.slice(-1)}er`);
+  }
+  return [...new Set(out)].filter((f) => f !== w && f.length >= 3).map((f) => head + f);
+}
+
 /** Forms of a typed answer to try, most literal first: as typed, singular, without describing words. */
 export function inputForms(n: string): string[] {
   const out = [n, ...singularForms(n)];
   const bare = stripModifiers(n);
   if (bare) out.push(bare, ...singularForms(bare));
   return [...new Set(out)];
+}
+
+/** Last-resort forms: the activity / doer / verb forms of each form above. */
+export function activityForms(forms: string[]): string[] {
+  const seen = new Set(forms);
+  const out: string[] = [];
+  for (const f of forms) for (const g of wordForms(f)) if (!seen.has(g)) seen.add(g), out.push(g);
+  return out;
 }
 
 /** The comparison key of an answer nobody has listed yet, so "Red mugs" and "mug" count once. */

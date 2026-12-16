@@ -33,6 +33,13 @@ export interface HarvestComparison {
   myLevel: number;
   myScore: number;
   updatedAt: number;
+  /** The statistics store holds this player's result (not just added locally). */
+  counted: boolean;
+  /**
+   * This player was the first to finish: the store holds their result and no one else's.
+   * Never true for a result the store doesn't have, so two players can't both be "first".
+   */
+  first: boolean;
 }
 
 /** The nine histogram bins, taken from the same RANKS table the game uses. */
@@ -124,5 +131,7 @@ export function compare(snapshot: StatsSnapshot, myScore: number): HarvestCompar
     myLevel: rankFor(myScore).level,
     myScore,
     updatedAt: snapshot.updatedAt,
+    counted: mine !== null,
+    first: mine !== null && others === 0,
   };
 }

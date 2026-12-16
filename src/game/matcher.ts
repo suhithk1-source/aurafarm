@@ -1,6 +1,6 @@
 import { MATCHER } from '../config';
 import type { Category, Entity } from '../data/types';
-import { compact, digits, editDistance, inputForms, jaroWinkler, looseKey, normalize, variants } from './normalize';
+import { activityForms, compact, digits, editDistance, inputForms, jaroWinkler, looseKey, normalize, variants } from './normalize';
 
 const PRI_CANONICAL = 0;
 const PRI_ALIAS = 1;
@@ -129,6 +129,12 @@ export class Matcher {
     }
     const w = this.word(forms);
     if (w) return { kind: 'match', entity: w, method: 'exact', corrected: false };
+    // "knit" for Knitting, "painter" for Painting: only when nothing above matched, and never
+    // against a dictionary word list (where "knit" must not become "knitting").
+    for (const form of activityForms(forms)) {
+      const r = this.exactMatch(form, original);
+      if (r?.kind === 'match') return { ...r, corrected: true };
+    }
     if (!this.fuzzy) return { kind: 'none' };
     return this.fuzzyMatch(original);
   }

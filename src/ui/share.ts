@@ -10,7 +10,8 @@ const SEASON_DOT = ['#c9772f', '#8fb0cc', '#8fbf6a', '#e2b445'];
 /** One line comparing the player with today's other farmers, or null without statistics. */
 export function comparisonLine(cmp: HarvestComparison | null | undefined): string | null {
   if (!cmp) return null;
-  if (cmp.others === 0) return 'First farmer to finish today’s harvest';
+  if (cmp.first) return 'First farmer to finish today’s harvest';
+  if (cmp.others === 0) return null; // nothing to compare with, and not confirmed first
   return `Outgrew ${cmp.percentileLabel}% of today’s farmers`;
 }
 

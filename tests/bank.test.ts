@@ -121,6 +121,15 @@ describe('answer recognition', () => {
     expect(judge('obj-glass', 'pair of glasses')).toMatch(/^valid/);
   });
 
+  it('accepts the verb, doer or activity form of an answer: knit is knitting', () => {
+    expect(judge('hob-handmade', 'knit')).toBe('valid:Knitting');
+    expect(judge('hob-handmade', 'paint')).toBe('valid:Painting');
+    expect(judge('hob-handmade', 'painter')).toBe('valid:Painting');
+    expect(judge('hob-handmade', 'sew')).toBe('valid:Sewing');
+    expect(judge('sp-race', 'swim')).toBe('valid:Swimming');
+    expect(judge('job-outdoors', 'farming')).toBe('valid:Farmer');
+  });
+
   it('rejects recognised wrong answers', () => {
     expect(judge('food-seeds', 'peach')).toMatch(/^invalid/);
     expect(judge('ani-eggs', 'dog')).toMatch(/^invalid/);
