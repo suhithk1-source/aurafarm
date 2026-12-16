@@ -52,17 +52,36 @@ const AZIMUTH = Math.PI / 4;
 const uv = (u: number, v: number): [number, number] => [(u + v) / Math.SQRT2, (v - u) / Math.SQRT2];
 const ELEVATION = THREE.MathUtils.degToRad(32);
 const withY = ([x, z]: [number, number]): [number, number, number] => [x, 0.02, z];
-const BLOCK_ZONES: [number, number, number][] = (
-  [[0, -0.3, 0.55], [2.1, 0.95, 1.05], [0.2, 2.6, 0.95], [-2.15, 1.25, 1.1], [2.45, -1.45, 0.95],
-    [3.45, -0.7, 0.45], [-3.0, -1.75, 0.5], [-3.55, 0.15, 0.85], [-1.0, 0.5, 0.4], [-0.55, 1.85, 0.6],
-    [0.95, -1.0, 0.3], [-0.95, -1.05, 0.3], [1.45, -0.35, 0.45]] as [number, number, number][]
-).map(([u, v, r]) => [...uv(u, v), r] as [number, number, number]);
+/** The farm parts standing for a farm state (keys of `World.parts`). */
+export function activeParts(s: FarmState): string[] {
+  const keys = ['tree'];
+  for (let i = 1; i <= s.orchard; i++) keys.push(`orchard${i}`);
+  if (s.house > 0) keys.push(`house${s.house}`);
+  if (s.path) keys.push('path');
+  if (s.barn >= 1) keys.push('barn');
+  if (s.barn >= 2) keys.push('granary');
+  if (s.windmill) keys.push('windmill');
+  if (s.pond) keys.push('pond');
+  if (s.islets) keys.push('islets');
+  if (s.market) keys.push('market', 'cart');
+  if (s.banners) for (let i = 0; i < 4; i++) keys.push(`banners${i}`);
+  if (s.obelisks) for (let i = 0; i < 2; i++) keys.push(`obelisks${i}`);
+  if (s.crops[0] > 0) keys.push('cropsA');
+  if (s.crops[1] > 0) keys.push('cropsB');
+  if (s.crops[2] > 0) keys.push('cropsC');
+  return keys;
+}
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 const dampT = (dt: number, tau: number) => 1 - Math.exp(-dt / tau);
 
-/** Island radius by answers. */
-export const islandRadius = (n: number) => 2.3 + 3.05 * (1 - Math.exp(-n / 14)) + Math.min(0.6, Math.max(0, n - 40) * 0.04);
+/**
+ * Baseline island radius by answers. The island is also widened, whenever needed, so every visible
+ * part sits fully on it with a margin (see `World.radiusFor`).
+ */
+export const islandRadius = (n: number) => 2.3 + 3.25 * (1 - Math.exp(-n / 12)) + Math.min(0.6, Math.max(0, n - 40) * 0.04);
+/** Clear ground kept between a part's footprint and the island's edge. */
+const EDGE_MARGIN = 0.16;
 /** Aura Tree height. */
 const treeHeight = (n: number, bonus: number) => 0.55 + 3.3 * (1 - Math.exp(-n / 16)) + bonus * 0.06;
 const canopyRadius = (n: number, bonus: number) => (n === 0 ? 0.16 : 0.32 + 1.2 * (1 - Math.exp(-n / 14)) + bonus * 0.025);
@@ -74,6 +93,12 @@ export class World {
   private M: Materials = createMaterials();
   private snowCaps: THREE.Object3D[] = [];
   private parts = new Map<string, Part>();
+  /** Farthest reach of each part from the island centre, measured at full size. */
+  private reach = new Map<string, number>();
+  private footprints: { key: string; x: number; z: number; r: number }[] = [];
+  private inscribed = 0.9;
+  /** Loose stones on the bare soil; cleared once the meadow spreads. */
+  private barrenStones: THREE.Object3D[] = [];
   private fields: CropField[] = [];
   private clock = new THREE.Clock();
   private raf = 0;
@@ -169,6 +194,7 @@ export class World {
     this.buildIsland();
     this.buildTree();
     this.buildFarm();
+    this.measureParts();
     this.buildSky();
     this.buildWeather();
     this.setFarm(12, false); // landing showcase
@@ -254,7 +280,7 @@ export class World {
     this.underside = mesh(jitter(new THREE.ConeGeometry(0.84, 1, seg, 2).rotateX(Math.PI).translate(0, -0.5, 0), 0.05), M.rockDark);
     this.underside.position.y = -1.03;
     this.underside.scale.y = 0.001;
-    this.grassDisc = mesh(jitter(new THREE.CylinderGeometry(1, 1, 0.04, seg, 1), 0.06), M.grass);
+    this.grassDisc = mesh(jitter(new THREE.CylinderGeometry(1, 1, 0.04, seg, 1), 0.035), M.grass);
     this.grassDisc.position.y = 0.01;
     this.grassDisc.castShadow = false;
     const scaled = new THREE.Group();
@@ -267,8 +293,9 @@ export class World {
     const rnd = seeded(7);
     for (let i = 0; i < 5; i++) {
       const a = rnd() * Math.PI * 2;
-      const r = 1.2 + rnd() * 1.6;
+      const r = 1.0 + rnd() * 0.95;
       const s = mesh(G.dodeca(), i % 2 ? M.rock : M.rockDark);
+      this.barrenStones.push(s);
       place(s, Math.cos(a) * r, 0.02, Math.sin(a) * r, 0.08 + rnd() * 0.08, 0.06 + rnd() * 0.05, 0.09 + rnd() * 0.07);
       this.island.add(s);
     }
@@ -405,7 +432,7 @@ export class World {
     const M = this.M;
     // Orchard.
     const orchardSpots: [number, number, number][] = [
-      [-1.5, -0.25, 1], [1.35, -2.1, 1.05], [-1.3, -2.3, 0.95], [3.45, -2.55, 1.0], [3.5, 2.25, 1.15],
+      [-1.5, -0.4, 1], [1.2, -2.2, 1.05], [-1.1, -2.5, 0.95], [2.2, -2.65, 1.0], [-3.15, -0.45, 1.15],
     ];
     orchardSpots.forEach(([u, v, s], i) => {
       const [x, z] = uv(u, v);
@@ -418,14 +445,14 @@ export class World {
 
     // Crop fields.
     const fieldDefs: { x: number; z: number; w: number; d: number; rows: number; cols: number; mat: THREE.Material; ry: number }[] = [
-      { x: uv(2.1, 0.95)[0], z: uv(2.1, 0.95)[1], w: 1.7, d: 1.25, rows: 4, cols: 8, mat: M.cropA, ry: 0 },
-      { x: uv(0.2, 2.6)[0], z: uv(0.2, 2.6)[1], w: 1.5, d: 1.1, rows: 4, cols: 7, mat: M.cropB, ry: 0 },
+      { x: uv(1.6, 0.7)[0], z: uv(1.6, 0.7)[1], w: 1.7, d: 1.25, rows: 4, cols: 8, mat: M.cropA, ry: 0 },
+      { x: uv(0.1, 2.3)[0], z: uv(0.1, 2.3)[1], w: 1.5, d: 1.1, rows: 4, cols: 7, mat: M.cropB, ry: 0 },
     ];
     fieldDefs.forEach((f, i) => this.makeField(f, this.island, i === 0 ? 'cropsA' : 'cropsB'));
 
     // Homestead (four tiers at one spot).
     const home = new THREE.Group();
-    place(home, ...withY(uv(-2.15, 1.25)));
+    place(home, ...withY(uv(-2.6, 1.3)));
     home.rotation.y = Math.PI / 4;
     this.island.add(home);
     const tiers = [this.shack(), this.farmhouse(), this.keep(), this.palace(), this.citadel()];
@@ -437,10 +464,12 @@ export class World {
     // Path stones from the house to the tree.
     const path = new THREE.Group();
     const rnd = seeded(11);
-    for (let i = 0; i < 6; i++) {
-      const t = i / 5;
+    // From the farmhouse door to the tree; the first stones sit under the larger keeps and are hidden then.
+    for (let i = 0; i < 8; i++) {
+      const t = i / 7;
       const s = mesh(G.cyl(6), M.path, false);
-      const [px, pz] = uv(-1.55 + t * 1.15 + (rnd() - 0.5) * 0.1, 0.85 - t * 0.75 + (rnd() - 0.5) * 0.1);
+      const [px, pz] = uv(-1.85 + t * 1.42 + (rnd() - 0.5) * 0.08, 1.14 - t * 0.99 + (rnd() - 0.5) * 0.08);
+      s.userData.underKeep = i < 4;
       place(s, px, 0.03, pz, 0.13 + rnd() * 0.04, 0.03, 0.11 + rnd() * 0.04);
       s.rotation.y = rnd() * 3;
       path.add(s);
@@ -497,7 +526,7 @@ export class World {
     hub.rotation.x = Math.PI / 2;
     place(hub, 0, 1.35, 0.32, 0.06, 0.08, 0.06);
     wm.add(tower, cap, capSnow, door, hub, this.windmillBlades);
-    place(wm, ...withY(uv(-3.0, -1.75)));
+    place(wm, ...withY(uv(-2.7, -1.9)));
     wm.rotation.y = Math.PI / 4;
     this.island.add(wm);
     this.register('windmill', wm, 0, 'windmill');
@@ -505,16 +534,16 @@ export class World {
     // Pond.
     const pond = new THREE.Group();
     const water = mesh(G.cyl(9), M.water, false);
-    place(water, 0, 0.035, 0, 0.72, 0.03, 0.5);
+    place(water, 0, 0.035, 0, 0.64, 0.03, 0.45);
     pond.add(water);
     const rr = seeded(5);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + rr() * 0.4;
       const s = mesh(G.dodeca(), i % 2 ? M.rock : M.stone);
-      place(s, Math.cos(a) * 0.78, 0.04, Math.sin(a) * 0.55, 0.09 + rr() * 0.05, 0.06, 0.08 + rr() * 0.05);
+      place(s, Math.cos(a) * 0.7, 0.04, Math.sin(a) * 0.5, 0.09 + rr() * 0.05, 0.06, 0.08 + rr() * 0.05);
       pond.add(s);
     }
-    place(pond, ...withY(uv(-3.55, 0.15)));
+    place(pond, ...withY(uv(2.6, 2.05)));
     this.island.add(pond);
     this.register('pond', pond, 0, 'pond');
 
@@ -924,18 +953,18 @@ export class World {
     const M = this.M;
     // Merchant.
     const market = this.market();
-    place(market, ...withY(uv(-0.55, 1.85)));
+    place(market, ...withY(uv(-1.6, 2.75)));
     market.rotation.y = Math.PI / 4 - 0.25;
     this.island.add(market);
     this.register('market', market, 0, 'house');
     const cart = this.cart();
-    place(cart, ...withY(uv(1.45, -0.35)), 1.15);
+    place(cart, ...withY(uv(1.75, 2.6)), 1.15);
     cart.userData.baseScale = 1.15;
     cart.rotation.y = -0.6;
     this.island.add(cart);
     this.register('cart', cart, 0, 'house');
     // Lord: banner poles lining the path.
-    [[-0.96, 0.88], [-1.38, 0.3], [-0.44, 0.54], [-0.84, -0.06]].forEach(([u, v], i) => {
+    [[-0.8, 0.84], [-1.2, 0.25], [-0.3, 0.49], [-0.7, -0.1]].forEach(([u, v], i) => {
       const b = this.bannerPole();
       place(b, ...withY(uv(u, v)));
       b.rotation.y = Math.PI / 4;
@@ -1324,7 +1353,7 @@ export class World {
     on('cropsB', s.crops[1] > 0);
     on('cropsC', s.crops[2] > 0);
     this.fields.forEach((f, i) => (f.growth.target = s.crops[i] > 0 ? 1 : 0));
-    this.R.target = islandRadius(n);
+    this.R.target = this.radiusFor(n);
     this.floatAmt.target = s.level >= 6 ? (s.level >= 8 ? 1 : s.level === 7 ? 0.85 : 0.55) : 0;
     this.tH.target = treeHeight(n, s.bonus);
     this.tC.target = canopyRadius(n, s.bonus);
@@ -1574,6 +1603,10 @@ export class World {
       }
     }
 
+    // The first path stones lie under the keep, palace and citadel.
+    for (const c of this.parts.get('path')!.obj.children) c.visible = !(c.userData.underKeep && this.state.house >= 3);
+    for (const st of this.barrenStones) st.visible = this.state.n < 3;
+
     // Island.
     const R = this.R.v;
     const plinth = this.island.children[0];
@@ -1787,7 +1820,64 @@ export class World {
 
   /** Keep flowers/tufts off buildings, fields and paths. */
   private blocked(x: number, z: number) {
-    return BLOCK_ZONES.some(([zx, zz, r]) => (x - zx) ** 2 + (z - zz) ** 2 < r * r);
+    return this.footprints.some((f) => this.parts.get(f.key)!.spring.target > 0 && (x - f.x) ** 2 + (z - f.z) ** 2 < f.r * f.r);
+  }
+
+  /**
+   * Measure every part once, at full size, in island space: its farthest reach from the centre (the
+   * island must cover it) and a footprint circle (flowers and tufts keep off it).
+   */
+  private measureParts() {
+    this.island.updateMatrixWorld(true);
+    const inv = this.island.matrixWorld.clone().invert();
+    const v = new THREE.Vector3();
+    // The plinth's smallest inscribed radius at unit scale (it is a jittered 11-gon).
+    const pos = this.islandTop.geometry.attributes.position;
+    const ring: [number, number][] = [];
+    for (let i = 0; i < pos.count; i++) if (pos.getY(i) > 0 && Math.hypot(pos.getX(i), pos.getZ(i)) > 0.5) {
+        const q: [number, number] = [pos.getX(i), pos.getZ(i)];
+        if (!ring.some((r) => Math.hypot(r[0] - q[0], r[1] - q[1]) < 1e-4)) ring.push(q);
+      }
+    ring.sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+    let inscribed = Infinity;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len > 1e-6) inscribed = Math.min(inscribed, Math.abs(a[0] * b[1] - a[1] * b[0]) / len);
+    });
+    this.inscribed = inscribed;
+    for (const [key, p] of this.parts) {
+      if (key === 'tree' || key === 'islets' || key === 'cropsC') continue;
+      const keep = p.obj.scale.clone();
+      p.obj.scale.setScalar(p.obj.userData.baseScale ?? 1);
+      p.obj.updateMatrixWorld(true);
+      let reach = 0;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      p.obj.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh) return;
+        const g = m.geometry.attributes.position;
+        for (let i = 0; i < g.count; i++) {
+          v.fromBufferAttribute(g, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+          reach = Math.max(reach, Math.hypot(v.x, v.z));
+          minX = Math.min(minX, v.x); maxX = Math.max(maxX, v.x);
+          minZ = Math.min(minZ, v.z); maxZ = Math.max(maxZ, v.z);
+        }
+      });
+      p.obj.scale.copy(keep);
+      this.reach.set(key, reach);
+      if (key.startsWith('banners') || key.startsWith('obelisks')) continue;
+      const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+      this.footprints.push({ key, x, z, r: Math.min(maxX - minX, maxZ - minZ) / 2 + 0.12 });
+    }
+  }
+
+  /** The island radius for n answers: the baseline, widened so every part that is up fits with a margin. */
+  radiusFor(n: number) {
+    const keys = activeParts(farmState(n));
+    let need = 0;
+    for (const k of keys) need = Math.max(need, ((this.reach.get(k) ?? 0) + EDGE_MARGIN) / this.inscribed);
+    return Math.max(islandRadius(n), need);
   }
 
   private updateLights(P: Palette) {
@@ -1877,7 +1967,7 @@ export class World {
   /** Framing: stable, gently pulls back as the farm grows. */
   private frameFor(): { viewH: number; centerY: number } {
     const s = this.state;
-    const R = islandRadius(s.n);
+    const R = this.R.target;
     const H = treeHeight(s.n, s.bonus) + canopyRadius(s.n, s.bonus) * 1.4;
     let viewH = Math.max(5.2, R * 1.3 + H * 0.55);
     let centerY = 0.35 + H * 0.28;
@@ -1953,7 +2043,7 @@ export class World {
     // Keep the sun's shadow frustum on the farm.
     this.sun.target.position.set(0, 0, 0);
     const sc = this.sun.shadow.camera;
-    const ext = islandRadius(this.state.n) + 2.5;
+    const ext = this.R.target + 2.5;
     if (sc.right !== ext) {
       sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
       sc.updateProjectionMatrix();
