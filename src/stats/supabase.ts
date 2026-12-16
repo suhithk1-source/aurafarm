@@ -57,9 +57,16 @@ export class SupabaseBackend implements StatsBackend {
   }
 }
 
-/** Load supabase-js only when a project is configured, so other builds don't ship it. */
+let clientP: Promise<unknown> | null = null;
+
+/** The shared supabase-js client (loaded only when a project is configured, so other builds don't ship it). */
+export function supabaseClient(url: string, anonKey: string): Promise<unknown> {
+  clientP ??= import('@supabase/supabase-js').then(({ createClient }) =>
+    createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'aurafarm:v2:sb-auth' } }),
+  );
+  return clientP;
+}
+
 export async function createSupabaseBackend(url: string, anonKey: string): Promise<SupabaseBackend> {
-  const { createClient } = await import('@supabase/supabase-js');
-  const client = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'aurafarm:v2:sb-auth' } });
-  return new SupabaseBackend(client as unknown as SupabaseLike);
+  return new SupabaseBackend((await supabaseClient(url, anonKey)) as SupabaseLike);
 }

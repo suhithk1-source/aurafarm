@@ -49,6 +49,19 @@ export interface Category {
   sources: string[];
   /** Date the answer set was verified against its sources. */
   snapshot: string;
+  /**
+   * closed (default): `answers` is complete and anything else is wrong.
+   * open: `answers` is a starting bank; unlisted answers may be valid and go to secondary validation.
+   */
+  mode?: 'closed' | 'open';
+  /** Open sets: recognised things whose eligibility is undecided (sent to secondary validation). */
+  unknowns?: Entity[];
+  /** Spelling rule checked on the typed name (word and letter questions). */
+  spell?: import('../bank/types').Spell;
+  /** Fuzzy autocorrect (default true). */
+  fuzzy?: boolean;
+  /** Plain-text word list (space-separated) of further valid answers, matched exactly. */
+  words?: string;
 }
 
 export interface Harvest {

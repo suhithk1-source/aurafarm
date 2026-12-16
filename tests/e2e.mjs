@@ -61,8 +61,16 @@ const state = (page) =>
     };
   });
 
-async function start(page) {
+/** A day whose Fall question is closed (complete list) or open (list + checker). */
+async function dayWithFall(page, mode) {
   await page.goto(URL);
+  return af(page, (m) => {
+    for (let d = window.__af.today() + 1; d < window.__af.today() + 60; d++) if (window.__af.modes(d)[0] === m) return d;
+    throw new Error(`no ${m} day`);
+  }, mode);
+}
+async function start(page, url = URL) {
+  await page.goto(url);
   await page.waitForTimeout(800);
   await page.click('.btn-primary');
   await page.waitForFunction(() => document.querySelector('.hud-play'), null, { timeout: 10000 });
@@ -140,8 +148,8 @@ await test('answers after the deadline are not scored', async (page) => {
   assert.equal(s.correct, 0);
 });
 
-await test('completing a category ends the season early', async (page) => {
-  await start(page);
+await test('completing a closed category ends the season early', async (page) => {
+  await start(page, `${URL}&day=${await dayWithFall(page, 'closed')}`);
   const s0 = await state(page);
   for (const a of s0.answers[0]) await submit(page, a);
   await page.waitForSelector('text=Category complete!');
@@ -239,7 +247,7 @@ await test('mute and settings persist', async (page) => {
 await test('how to play opens and closes', async (page) => {
   await page.goto(URL);
   await page.click('text=How to Play');
-  await page.waitForSelector('text=Movies starring Leonardo DiCaprio');
+  await page.waitForSelector('text=Name something that has a handle');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.modal').count(), 0);
 });
@@ -262,9 +270,80 @@ await test('reduced motion still plays and grows the farm', async (page) => {
   assert.equal((await state(page)).farm, 1);
 });
 
+/* ───────── open questions: unlisted answers go to the checker (mock: ?debug&validator=mock) ───────── */
+const pendingState = (page) => af(page, () => {
+  const e = window.__af.engine();
+  return { correct: e.correct, pending: e.pending.size, answers: e.answers.map((a) => [a.name, a.season]) };
+});
+
+await test('open question: unlisted answer shows Checking…, play continues, then it counts', async (page) => {
+  const d = await dayWithFall(page, 'open');
+  await start(page, `${URL}&validator=mock&day=${d}`);
+  await af(page, () => { window.__afValidator.delay = 1500; });
+  const s0 = await state(page);
+  await submit(page, 'Zorbulator');
+  assert.match(await page.textContent('.feedback'), /Checking/);
+  assert.equal((await pendingState(page)).pending, 1);
+  assert.equal(await page.locator('.ap-checking').count(), 1, 'checking chip shown');
+  // Input and timer are not blocked: a listed answer counts while the check runs.
+  await submit(page, s0.answers[0][0]);
+  assert.equal((await state(page)).correct, 1);
+  await page.waitForFunction(() => window.__af.engine().correct === 2, null, { timeout: 5000 });
+  const p = await pendingState(page);
+  assert.equal(p.pending, 0);
+  assert.deepEqual(p.answers.find(([n]) => /zorbulator/i.test(n)), ['Zorbulator', 0]);
+  assert.equal(await page.locator('.ap-checking').count(), 0, 'chip gone');
+  // The same answer again, with a plural, is a duplicate.
+  await submit(page, 'zorbulators');
+  assert.match(await page.textContent('.feedback'), /Already/);
+  // Gibberish is rejected by the checker and never counts.
+  await submit(page, 'qwrtpsdfg');
+  await page.waitForFunction(() => window.__af.engine().pending.size === 0, null, { timeout: 5000 });
+  assert.equal((await state(page)).correct, 2);
+});
+
+await test('open question: a check still running at the end is settled before results, credited once', async (page) => {
+  const d = await dayWithFall(page, 'open');
+  await start(page, `${URL}&validator=mock&day=${d}`);
+  await af(page, () => { window.__afValidator.delay = 2500; });
+  await submit(page, 'Flimberwick');
+  await expireSeason(page);
+  // Winter starts while Fall's check is still running; the verdict lands in Fall.
+  await waitPlay(page, 2);
+  for (let k = 1; k < 4; k++) {
+    await expireSeason(page);
+    if (k < 3) await waitPlay(page, k + 2);
+  }
+  await page.waitForSelector('.results', { timeout: 10000 });
+  const p = await pendingState(page);
+  assert.equal(p.correct, 1);
+  assert.deepEqual(p.answers, [['Flimberwick', 0]]);
+  const rec = await af(page, () => window.__af.rec());
+  assert.ok(rec.finishedAt, 'finished');
+  await page.reload();
+  await page.waitForTimeout(800);
+  await page.click('.btn-primary');
+  await page.waitForSelector('.results');
+  assert.equal((await pendingState(page)).correct, 1, 'replay keeps the verdict');
+});
+
+await test('open question without a checker: unlisted answers are simply not recognized', async (page) => {
+  const d = await dayWithFall(page, 'open');
+  await start(page, `${URL}&validator=off&day=${d}`);
+  await submit(page, 'Zorbulator');
+  assert.match(await page.textContent('.feedback'), /Not recognized/);
+  const p = await pendingState(page);
+  assert.equal(p.pending, 0);
+  assert.equal(p.correct, 0);
+});
+
 /* ───────── daily comparison (mock statistics server: ?debug&stats=mock) ───────── */
 const MOCK = `http://localhost:${PORT}/?debug&stats=mock`;
-const today = () => Math.floor((Date.now() - Date.UTC(2026, 11, 1)) / 86400000) + 1;
+/** Today's Daily Harvest number: days since 2026-12-01, rolling over at midnight New York time. */
+const today = () => {
+  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return Math.round((Date.parse(`${ymd}T00:00:00Z`) - Date.UTC(2026, 11, 1)) / 86400000) + 1;
+};
 /** Seed other players' scores (and optionally other days) before the page first loads. */
 async function seed(page, scores, extra = {}) {
   await page.addInitScript(([sc, ex, day]) => {

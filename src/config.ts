@@ -78,7 +78,7 @@ export const MATCHER = {
   minDistanceMargin: 1,
 };
 
-/** Daily schedule: Harvest #1 was 1 Dec 2026 (UTC), same epoch as v1. Resets 00:00 UTC. */
+/** Daily schedule: Harvest #1 was 1 Dec 2026. Days roll over at 12:00 a.m. New York time (see game/daily). */
 export const EPOCH_UTC = Date.UTC(2026, 11, 1);
 export const DAY_MS = 86_400_000;
 

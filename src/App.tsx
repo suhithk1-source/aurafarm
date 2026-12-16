@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import {
   COMPLETE_HOLD_MS, DESCENT_MS, SEASON_MS, SEASONS, TRANSITION_MS, TRANSITION_MS_REDUCED,
 } from './config';
-import { harvestCategories } from './data/harvests';
-import { dayNumber, harvestForDay } from './game/daily';
-import { HarvestEngine, type SubmitResult } from './game/engine';
+import { dayNumber, harvestCategories, harvestForDay } from './game/daily';
+import { HarvestEngine, type Judgements, type SubmitResult } from './game/engine';
+import { answerValidator, CHECK_TIMEOUT_MS, verdictOf, type Validator } from './game/validator';
 import { flushQueue, queueResult, resultFromRecord } from './stats/client';
 import { applyOneTimeReset, store, streak, type DailyRecord, type Prefs } from './game/storage';
 import { audio } from './audio/audio';
@@ -27,7 +27,12 @@ export interface InsetRefs {
 }
 
 export function App() {
-  const day = useMemo(() => dayNumber(), []);
+  const day = useMemo(() => {
+    // Tests can play a chosen day: ?debug&day=20 (debug builds of the page only; nothing else changes).
+    const q = new URLSearchParams(location.search);
+    const d = Number(q.get('day'));
+    return q.has('debug') && Number.isInteger(d) && d >= 1 ? d : dayNumber();
+  }, []);
   const harvest = useMemo(() => {
     applyOneTimeReset(day);
     return harvestForDay(day, store.loadDaily(day));
@@ -42,6 +47,12 @@ export function App() {
   const finishingRef = useRef(false);
   const timeoutsRef = useRef<number[]>([]);
   const fbKey = useRef(0);
+  const validatorRef = useRef<Validator | null>(null);
+  const judgementsRef = useRef<Judgements>(new Map());
+  /** Checks in flight, by submission id. */
+  const checksRef = useRef(new Map<number, Promise<void>>());
+  const phaseRef = useRef<Phase>('landing');
+  const seasonRef = useRef(0);
 
   const [phase, setPhase] = useState<Phase>('landing');
   const [season, setSeason] = useState(0);
@@ -53,6 +64,8 @@ export function App() {
   const [prefs, setPrefs] = useState<Prefs>(store.loadPrefs);
   const [reducedPref, setReducedPref] = useState<'system' | 'on'>(() => (localStorage.getItem('aurafarm:v2:rm') === 'on' ? 'on' : 'system'));
   const [, rerender] = useReducer((x: number) => x + 1, 0);
+  phaseRef.current = phase;
+  seasonRef.current = season;
   const systemReduced = useSystemReducedMotion();
   const reduced = reducedPref === 'on' || systemReduced;
 
@@ -71,12 +84,58 @@ export function App() {
     store.saveHistoryEntry({ day, correct: e.correct, aura: e.aura, rank: e.rank.name });
   };
 
+  /* ───────── answer checking (open questions) ───────── */
+  /** Show the outcome of a check that finished while the game went on. */
+  const afterCheck = (r: SubmitResult | null, s: number) => {
+    const rec = recordRef.current;
+    const engine = engineRef.current;
+    if (!r || !rec) return;
+    rec.submissions = engine.submissions.slice();
+    save();
+    const here = phaseRef.current === 'play' && seasonRef.current === s;
+    const key = ++fbKey.current;
+    if (r.type === 'correct') {
+      worldRef.current?.setFarm(engine.correct);
+      audio.correct(engine.rounds[s].answers.length);
+      if (r.rankUp) {
+        audio.rankUp();
+        setBanner({ name: r.rank.name, key });
+      }
+      if (here) setFeedback({ tone: 'good', text: '+100 aura', sub: r.answer.name, key });
+    } else if (here && r.type === 'incorrect') {
+      setFeedback({ tone: 'bad', text: 'Not quite', sub: r.name || undefined, key });
+    } else if (here && r.type === 'duplicate') {
+      setFeedback({ tone: 'warn', text: 'Already answered', sub: r.name, key });
+    }
+    rerender();
+  };
+
+  const runCheck = (id: number) => {
+    const engine = engineRef.current;
+    const p = engine.pending.get(id);
+    if (!p || checksRef.current.has(id)) return;
+    const v = validatorRef.current;
+    const ask = v ? v.check({ day, questionId: categories[p.season].id, answer: p.raw, key: p.key, name: p.key.startsWith('raw:') ? undefined : p.name }).catch(() => null) : Promise.resolve(null);
+    const task = ask.then((res) => {
+      checksRef.current.delete(id);
+      if (engineRef.current !== engine) return;
+      afterCheck(engine.resolve(id, verdictOf(res), res?.canonical), p.season);
+    });
+    checksRef.current.set(id, task);
+  };
+
   /* ───────── scene + restore ───────── */
   useEffect(() => {
     const world = new World(sceneRef.current!, { reducedMotion: reduced, quality: prefs.quality });
     worldRef.current = world;
     if (new URLSearchParams(location.search).has('debug')) {
-      (window as unknown as Record<string, unknown>).__af = { world, engine: () => engineRef.current, rec: () => recordRef.current };
+      (window as unknown as Record<string, unknown>).__af = {
+        world,
+        engine: () => engineRef.current,
+        rec: () => recordRef.current,
+        today: dayNumber,
+        modes: (d: number) => harvestCategories(harvestForDay(d)).map((c) => c.mode ?? 'closed'),
+      };
     }
     const rec = store.loadDaily(day);
     if (rec && rec.harvestId === harvest.id) {
@@ -102,6 +161,8 @@ export function App() {
             s.reason = engine.rounds[k].complete ? 'complete' : 'time';
           }
           if (k >= SEASONS.length - 1) {
+            engine.settleAll('e');
+            rec.submissions = engine.submissions.slice();
             rec.finishedAt = s.endedAt;
             writeHistory();
           }
@@ -119,6 +180,20 @@ export function App() {
       queueResult(result);
     }
     void flushQueue();
+    // Answer checking for open questions: when the checker is reachable, unlisted answers are
+    // checked (and decisions already on record apply at once); otherwise they don't count.
+    void answerValidator().then(async (v) => {
+      validatorRef.current = v;
+      if (!v) return;
+      engineRef.current.setChecking(true);
+      try {
+        judgementsRef.current = await v.judgements(day);
+        engineRef.current.addJudgements(judgementsRef.current);
+      } catch {
+        /* the answer lists still apply */
+      }
+      if (!recordRef.current?.finishedAt) for (const id of engineRef.current.pending.keys()) runCheck(id);
+    });
     // Warm up audio while the player reads the landing page, so Play responds instantly.
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     if (idle) idle(() => audio.prepare(), { timeout: 1500 });
@@ -161,18 +236,27 @@ export function App() {
 
   const finish = useCallback(() => {
     const rec = recordRef.current!;
-    if (rec.finishedAt) return;
-    rec.finishedAt = Date.now();
-    const result = resultFromRecord(rec, engineRef.current);
-    save();
-    writeHistory();
-    queueResult(result);
+    if (rec.finishedAt || finishingRef.current) return;
+    finishingRef.current = true;
+    const engine = engineRef.current;
+    const started = Date.now();
     setPhase('ending');
     audio.harvest();
-    later(() => {
-      worldRef.current?.setMode('harvest');
-      setPhase('harvest');
-    }, reduced ? 400 : 1300);
+    // Answers still being checked are settled first, so results and statistics are final.
+    const checks = Promise.all([...checksRef.current.values()]);
+    void Promise.race([checks, new Promise((r) => setTimeout(r, CHECK_TIMEOUT_MS + 500))]).then(() => {
+      engine.settleAll('e');
+      rec.submissions = engine.submissions.slice();
+      rec.finishedAt = Date.now();
+      const result = resultFromRecord(rec, engine);
+      save();
+      writeHistory();
+      queueResult(result);
+      later(() => {
+        worldRef.current?.setMode('harvest');
+        setPhase('harvest');
+      }, Math.max(0, (reduced ? 400 : 1300) - (Date.now() - started)));
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reduced]);
 
@@ -256,7 +340,8 @@ export function App() {
     world.setSeason('fall');
     world.startDescent(() => {
       recordRef.current = { v: 2, day, harvestId: harvest.id, categories: [...harvest.categories], seasons: [], submissions: [] };
-      engineRef.current = new HarvestEngine(categories);
+      engineRef.current = new HarvestEngine(categories, { checking: !!validatorRef.current, judgements: judgementsRef.current });
+      checksRef.current.clear();
       finishingRef.current = false;
       // No title cards: Fall starts the moment the camera lands.
       startSeason(0);
@@ -315,6 +400,11 @@ export function App() {
         case 'unrecognized':
           audio.wrong();
           setFeedback({ tone: 'bad', text: 'Not recognized', key });
+          break;
+        case 'pending':
+          audio.soft();
+          setFeedback({ tone: 'wait', text: 'Checking…', sub: r.name, key });
+          runCheck(r.id);
           break;
       }
       rerender();

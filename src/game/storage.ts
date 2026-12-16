@@ -61,7 +61,7 @@ function write(key: string, value: unknown) {
  * Bump to give every player a fresh attempt at the current day (e.g. after a playtest).
  * Each browser applies a given token once, clearing only that day's record.
  */
-const RESET_TOKEN = '2026-12-14-playtest-2';
+const RESET_TOKEN = '2026-12-16-eastern-reset';
 
 export function applyOneTimeReset(day: number) {
   try {

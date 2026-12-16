@@ -1,14 +1,43 @@
 import { DAY_MS, EPOCH_UTC } from '../config';
 import { CATEGORY_BY_ID, LEGACY_HARVESTS, TIERS } from '../data/harvests';
-import type { Harvest } from '../data/types';
+import type { Category, Harvest } from '../data/types';
+import { QUESTION_BY_ID, questionCategory } from '../bank';
+import { BANK_START_DAY, questionsForDay } from '../bank/schedule';
 
-/** Harvest number for a timestamp (1-based, UTC midnight reset). */
+/** The daily reset follows New York time: a new harvest opens at 12:00 a.m. Eastern (EST/EDT). */
+export const RESET_TIME_ZONE = 'America/New_York';
+
+const ymdFmt = new Intl.DateTimeFormat('en-US', { timeZone: RESET_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric' });
+const offFmt = new Intl.DateTimeFormat('en-US', { timeZone: RESET_TIME_ZONE, timeZoneName: 'shortOffset' });
+
+/** Calendar date in New York for an instant, as a UTC-midnight timestamp. */
+function easternDate(now: number): number {
+  const parts = ymdFmt.formatToParts(now);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  return Date.UTC(get('year'), get('month') - 1, get('day'));
+}
+
+/** New York's offset from UTC in hours at an instant (−5 standard, −4 daylight). */
+function easternOffsetHours(at: number): number {
+  const name = offFmt.formatToParts(at).find((p) => p.type === 'timeZoneName')?.value ?? 'GMT-5';
+  const m = /GMT([+-]\d+)(?::(\d+))?/.exec(name);
+  return m ? Number(m[1]) + (Number(m[2] ?? 0) / 60) * Math.sign(Number(m[1])) : -5;
+}
+
+/** Harvest number for a timestamp (1-based; Harvest #1 was 1 Dec 2026 in New York). */
 export function dayNumber(now = Date.now()): number {
-  return Math.floor((now - EPOCH_UTC) / DAY_MS) + 1;
+  return Math.round((easternDate(now) - EPOCH_UTC) / DAY_MS) + 1;
+}
+
+/** The instant a harvest day opens (12:00 a.m. New York time). */
+export function dayStartsAt(day: number): number {
+  const midnight = EPOCH_UTC + (day - 1) * DAY_MS; // that calendar date, 00:00 UTC
+  // Midnight is never inside a DST jump (those happen at 2 a.m.), so the offset at 5 a.m. UTC is exact.
+  return midnight - easternOffsetHours(midnight + 5 * 3_600_000) * 3_600_000;
 }
 
 export function msUntilNextDay(now = Date.now()): number {
-  return DAY_MS - (((now - EPOCH_UTC) % DAY_MS) + DAY_MS) % DAY_MS;
+  return dayStartsAt(dayNumber(now) + 1) - now;
 }
 
 function rng(seed: number) {
@@ -85,19 +114,32 @@ function extendSchedule(upTo: number) {
   }
 }
 
+const known = (id: string) => CATEGORY_BY_ID.has(id) || QUESTION_BY_ID.has(id);
+
 /**
- * Same harvest for everyone on a given day: one category per difficulty tier (Fall easiest,
- * Summer hardest). Each tier serves its least recently played category (with a
- * seeded jitter), so a category doesn't come back until most of its tier has been played. Within a day no two seasons share a
- * subject domain — a clashing pick simply waits for a later day.
+ * Same harvest for everyone on a given day. From Harvest #16 the four questions come from the
+ * question bank (see bank/schedule: varied subjects, no repeat within 60 days). Earlier days keep
+ * the tiered list schedule (one category per difficulty tier, no two seasons sharing a domain), and
+ * a saved game keeps the questions it was played with.
  */
 export function harvestForDay(day: number, stored?: { harvestId: string; categories?: string[] } | null): Harvest {
   const legacy = stored ? LEGACY_HARVESTS.find((h) => h.id === stored.harvestId) : undefined;
   if (legacy) return legacy;
-  if (stored?.categories?.length === 4 && stored.categories.every((id) => CATEGORY_BY_ID.has(id))) {
+  if (stored?.categories?.length === 4 && stored.categories.every(known)) {
     return { id: stored.harvestId, categories: stored.categories as Harvest['categories'] };
   }
   const d = Math.max(1, Math.floor(day));
+  if (d >= BANK_START_DAY) return { id: `q${d}`, categories: questionsForDay(d) };
   extendSchedule(d);
   return { id: `t${day}`, categories: [...schedule[d - 1]] as Harvest['categories'] };
+}
+
+/** The playable categories of a harvest (bank questions for "q" harvests, the older lists otherwise). */
+export function harvestCategories(h: Harvest): Category[] {
+  const bankFirst = h.id.startsWith('q');
+  return h.categories.map((id) => {
+    const c = bankFirst ? questionCategory(id) ?? CATEGORY_BY_ID.get(id) : CATEGORY_BY_ID.get(id) ?? questionCategory(id);
+    if (!c) throw new Error(`Harvest ${h.id} references unknown question ${id}`);
+    return c;
+  });
 }

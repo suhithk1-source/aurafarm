@@ -3,7 +3,7 @@ import { CATEGORIES, CATEGORY_BY_ID, LEGACY_HARVESTS, TIERS, harvestCategories }
 import { Matcher } from '../src/game/matcher';
 import { HarvestEngine } from '../src/game/engine';
 import { rankFor, rankProgress, RANKS } from '../src/config';
-import { dayNumber, harvestForDay } from '../src/game/daily';
+import { dayNumber, dayStartsAt, harvestForDay, msUntilNextDay } from '../src/game/daily';
 import { farmState, growthFor } from '../src/game/growth';
 import { normalize, compact, variants } from '../src/game/normalize';
 
@@ -206,34 +206,39 @@ describe('daily schedule', () => {
   it('numbers days from 1 Dec 2026 and is deterministic', () => {
     expect(dayNumber(Date.UTC(2026, 11, 1, 5))).toBe(1);
     expect(dayNumber(Date.UTC(2026, 11, 14, 12))).toBe(14);
+  });
+
+  it('rolls over at midnight New York time, across daylight saving', () => {
+    // 1 Dec 2026, 11:59 p.m. EST is 04:59 UTC on 2 Dec; 12:00 a.m. EST is 05:00 UTC.
+    expect(dayNumber(Date.UTC(2026, 11, 2, 4, 59))).toBe(1);
+    expect(dayNumber(Date.UTC(2026, 11, 2, 5, 0))).toBe(2);
+    expect(dayStartsAt(2)).toBe(Date.UTC(2026, 11, 2, 5));
+    expect(msUntilNextDay(Date.UTC(2026, 11, 16, 16, 0))).toBe(13 * 3_600_000);
+    // Summer (EDT, UTC−4): 1 Jul 2027 starts at 04:00 UTC.
+    const jul1 = dayNumber(Date.UTC(2027, 6, 1, 4, 0));
+    expect(dayNumber(Date.UTC(2027, 6, 1, 3, 59))).toBe(jul1 - 1);
+    expect(dayStartsAt(jul1)).toBe(Date.UTC(2027, 6, 1, 4));
+    // The spring-forward and fall-back days still start at local midnight.
+    expect(dayStartsAt(dayNumber(Date.UTC(2027, 2, 14, 12)))).toBe(Date.UTC(2027, 2, 14, 5));
+    expect(dayStartsAt(dayNumber(Date.UTC(2027, 10, 7, 12)))).toBe(Date.UTC(2027, 10, 7, 4));
+  });
+
+  it('is deterministic', () => {
     for (let d = 1; d < 60; d++) expect(harvestForDay(d)).toEqual(harvestForDay(d));
     const firstWeek = new Set(Array.from({ length: 7 }, (_, i) => harvestForDay(i + 1).id));
     expect(firstWeek.size).toBe(7);
     for (let d = 1; d < 200; d++) expect(harvestForDay(d).id).not.toBe(harvestForDay(d + 1).id);
   });
 
-  it('serves one category per tier with four different domains', () => {
+  it('served one category per tier with four different domains before the question bank', () => {
     const seasons = ['fall', 'winter', 'spring', 'summer'] as const;
-    for (let d = 1; d < 400; d++) {
+    for (let d = 1; d < 16; d++) {
       const h = harvestForDay(d);
-      expect(h.categories).toHaveLength(4);
+      expect(h.id).toBe(`t${d}`);
       h.categories.forEach((id, k) => expect(TIERS[seasons[k]], `${d}:${id}`).toContain(id));
       const domains = h.categories.map((id) => CATEGORY_BY_ID.get(id)!.domain);
       expect(new Set(domains).size, `day ${d}`).toBe(4);
     }
-  });
-
-  it('plays every category and never repeats one within a week', () => {
-    const tiers = [TIERS.fall, TIERS.winter, TIERS.spring, TIERS.summer];
-    const last = tiers.map(() => new Map<string, number>());
-    for (let d = 1; d <= 365; d++) {
-      harvestForDay(d).categories.forEach((id, k) => {
-        const prev = last[k].get(id);
-        if (prev) expect(d - prev, `${id} on days ${prev} and ${d}`).toBeGreaterThanOrEqual(8);
-        last[k].set(id, d);
-      });
-    }
-    tiers.forEach((ids, k) => expect(last[k].size).toBe(ids.length));
   });
 
   it('keeps a stored legacy or tiered harvest stable', () => {

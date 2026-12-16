@@ -1,6 +1,6 @@
 import { MATCHER } from '../config';
 import type { Category, Entity } from '../data/types';
-import { compact, digits, editDistance, jaroWinkler, normalize, variants } from './normalize';
+import { compact, digits, editDistance, inputForms, jaroWinkler, looseKey, normalize, variants } from './normalize';
 
 const PRI_CANONICAL = 0;
 const PRI_ALIAS = 1;
@@ -9,7 +9,11 @@ const NAME_SUFFIXES = new Set(['jr', 'sr', 'ii', 'iii', 'iv']);
 
 export interface Known extends Entity {
   valid: boolean;
+  /** valid: counts. invalid: recognised but wrong. unknown: recognised, eligibility undecided (open questions). */
+  status: 'valid' | 'invalid' | 'unknown';
 }
+
+export { inputForms, looseKey };
 
 export type MatchResult =
   | { kind: 'none' }
@@ -31,11 +35,22 @@ export class Matcher {
   private fuzzyKeys: { key: string; idx: number; pri: number }[] = [];
   private fanout = new Map<string, number[]>();
 
+  private words: Set<string> | null = null;
+  private wordText: string | undefined;
+  private strict: boolean;
+  private fuzzy: boolean;
+
   constructor(category: Category, private cfg = MATCHER) {
     this.entities = [
-      ...category.answers.map((e) => ({ ...e, valid: true })),
-      ...category.decoys.map((e) => ({ ...e, valid: false })),
+      ...category.answers.map((e) => ({ ...e, valid: true, status: 'valid' as const })),
+      ...category.decoys.map((e) => ({ ...e, valid: false, status: 'invalid' as const })),
+      ...(category.unknowns ?? []).map((e) => ({ ...e, valid: false, status: 'unknown' as const })),
     ];
+    this.wordText = category.words;
+    // Open questions correct spelling more cautiously: an unfamiliar answer must not be
+    // "corrected" into a familiar one. Word questions never autocorrect (a near-miss is another word).
+    this.strict = category.mode === 'open';
+    this.fuzzy = category.fuzzy !== false;
     const idxById = new Map(this.entities.map((e, i) => [e.id, i]));
     this.entities.forEach((e, i) => {
       this.add(e.name, i, PRI_CANONICAL);
@@ -91,11 +106,34 @@ export class Matcher {
     return 0;
   }
 
+  /** A word from the question's word list (dictionary questions). */
+  private word(forms: string[]): Known | null {
+    if (!this.wordText) return null;
+    this.words ??= new Set(this.wordText.split(' '));
+    for (const f of forms) {
+      if (f.includes(' ') || !this.words.has(f)) continue;
+      return { id: `w:${f}`, name: f[0].toUpperCase() + f.slice(1), valid: true, status: 'valid' };
+    }
+    return null;
+  }
+
   match(input: string): MatchResult {
     const n = normalize(input);
     if (!n) return { kind: 'none' };
     const original = compact(n);
 
+    const forms = inputForms(n);
+    for (const [fi, form] of forms.entries()) {
+      const r = this.exactMatch(form, original);
+      if (r) return fi === 0 || r.kind !== 'match' ? r : { ...r, corrected: r.corrected || fi > 0 };
+    }
+    const w = this.word(forms);
+    if (w) return { kind: 'match', entity: w, method: 'exact', corrected: false };
+    if (!this.fuzzy) return { kind: 'none' };
+    return this.fuzzyMatch(original);
+  }
+
+  private exactMatch(n: string, original: string): MatchResult | null {
     for (const v of variants(n)) {
       const key = compact(v);
       const fan = this.fanout.get(key);
@@ -115,9 +153,13 @@ export class Matcher {
       }
       return { kind: 'ambiguous', entities: idx.map((i) => this.entities[i]), fuzzy: false };
     }
+    return null;
+  }
 
+  private fuzzyMatch(original: string): MatchResult {
     if (original.length < this.cfg.minFuzzyLength) return { kind: 'none' };
-    const max = this.maxDistance(original.length);
+    let max = this.maxDistance(original.length);
+    if (this.strict) max = original.length <= 5 ? 0 : original.length <= 9 ? Math.min(max, 1) : Math.min(max, 2);
     if (max <= 0) return { kind: 'none' };
     const dig = digits(original);
     const scored = new Map<number, { d: number; jw: number }>();
@@ -128,7 +170,7 @@ export class Matcher {
       const d = editDistance(original, f.key, max);
       if (d > max) continue;
       const jw = jaroWinkler(original, f.key);
-      if (jw < this.cfg.minJaroWinkler) continue;
+      if (jw < (this.strict ? Math.max(this.cfg.minJaroWinkler, 0.9) : this.cfg.minJaroWinkler)) continue;
       const prev = scored.get(f.idx);
       if (!prev || d < prev.d || (d === prev.d && jw > prev.jw)) scored.set(f.idx, { d, jw });
     }

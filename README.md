@@ -32,11 +32,13 @@ src/
     pools.ts             shared entity pools (countries + continents, states, presidents, NFL/NBA/MLB/NHL teams)
     categories/*.ts      102 categories with aliases, decoys, sources, snapshot dates
     harvests.ts          category registry, difficulty tiers, the 7 original harvests
+  bank/                  the question bank (from Harvest #16): questions, lexicons, compiler, scheduler
   game/
-    normalize.ts         text normalization, variants, edit distance, Jaro-Winkler
+    normalize.ts         text normalization, plurals, describing words, answer keys
     matcher.ts           entity resolution and conservative autocorrect
-    engine.ts            season rounds, duplicates, scoring, replay
-    daily.ts             day number, reset time, harvest schedule
+    engine.ts            season rounds, duplicates, pending answers, scoring, replay
+    validator.ts         client for the answer checker (Supabase Edge Function)
+    daily.ts             day number, reset time (midnight New York), harvest schedule
     growth.ts            what each correct answer adds to the farm
     storage.ts           localStorage persistence (records, history, prefs)
   stats/
@@ -55,16 +57,20 @@ src/
   ui/                    landing, HUD, season cards, results, comparison, share, settings
   App.tsx                game flow (phases, timers, restore)
 supabase/
-  migrations/*.sql       tables, indexes, access policies, submit/stats functions
+  migrations/*.sql       tables, indexes, access policies, submit/stats functions, answer database
+  functions/validate-answer/   the answer checker: rules → answer database → AI judge
   tests/                 auth stub + SQL behaviour tests
 scripts/
-  stats-seed.ts          prints SQL for scoring rules + the Daily Harvest schedule
+  stats-seed.ts          prints SQL for scoring rules, the schedule and the question bank
+  bank-check.ts          question bank integrity report (npm run bank:check)
+  bank-schedule.ts       schedule preview and spacing statistics (npm run bank:schedule)
   test-sql.sh            runs the migration and SQL tests on a scratch database
 tests/
   game.test.ts           vitest unit tests
   stats.test.ts          statistics: percentile, bins, validation, backends, queue
   e2e.mjs                Playwright end-to-end checks
-docs/ANSWER_SETS.md      every category, answer count, snapshot date and source
+docs/QUESTION_BANK.md    how questions are picked and judged; adding questions; reviewing answers
+docs/ANSWER_SETS.md      the original categories (Harvests #1–15), answer counts and sources
 ```
 
 ## Gameplay rules
@@ -85,27 +91,23 @@ Feedback for each submission:
 - **Not quite**: a real, recognized entity that doesn't fit the category (e.g. "Napoleon Dynamite" for DiCaprio films).
 - **Already answered**: the same entity was already accepted this season.
 - **Not recognized**: nothing matched with enough confidence, or the input is ambiguous (e.g. "Korea").
+- **Checking…**: on open questions, an answer that isn't on the list yet goes to the answer checker while play continues. If it's accepted it counts for the season and moment it was typed; otherwise it doesn't count. See [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md).
 
 The game shows no hints and no count of remaining answers. After the harvest, the review shows the full list for each season.
 
 ## Daily harvests
 
-- `daily.ts` computes the day number from `EPOCH_UTC` (2026-12-01 UTC = Harvest #1). Every player rolls over at **00:00 UTC**, which keeps everyone on the same puzzle.
-- `TIERS` (in `harvests.ts`) splits the 102 categories into four difficulty tiers, one per season:
+- `daily.ts` computes the day number from `EPOCH_UTC` (2026-12-01 = Harvest #1). Every player rolls over at **12:00 a.m. New York time** (Eastern, daylight saving included), which keeps everyone on the same puzzle.
+- **From Harvest #16** the four questions come from the question bank (`src/bank`): about 80% open "thinking" prompts anyone can attempt ("Name something that has a handle") and 20% knowledge prompts. No question returns within 60 days, no two questions on a day share a family or subject, and question types rotate across seasons. Full details, and how to add questions: **[docs/QUESTION_BANK.md](docs/QUESTION_BANK.md)**.
+- Harvests #1–15 used the earlier tiered category schedule (below), kept so old records replay exactly.
+- The day's four question ids are saved with its record, so a started harvest never changes under a player. Records from the earlier 7-harvest rotation (`LEGACY_HARVESTS`, h01–h07) still load.
+- Questions map to seasons in order: index 0 is Fall, 1 is Winter, 2 is Spring and 3 is Summer.
 
-  | Season | Difficulty | Categories | Feel |
-  |---|---|---|---|
-  | Fall | ~3/10 | 23 | big, familiar lists: US states, NBA teams, Disney films, zodiac signs |
-  | Winter | ~4/10 | 25 | still broad, needs a bit more recall: EU members, NATO alphabet, Canadian provinces |
-  | Spring | ~5/10 | 26 | narrower or more specific: Spielberg films, Monopoly properties, Pokémon starters |
-  | Summer | ~7/10 | 28 | deep cuts, still gettable: Ballon d'Or winners, landlocked African countries, Zelda games |
+### Original categories (Harvests #1–15)
 
-- Each day takes one category from each tier (`harvestForDay` in `daily.ts`). The schedule is deterministic, so everyone gets the same harvest. Within a tier the least recently played category goes next, with a seeded jitter so the order changes from pass to pass. Every category gets played, and none comes back within a week.
-- No two seasons on the same day share a subject domain (geography, US, film, sports, music, science, history…). A clash waits for a later day, and the tier whose next category is most overdue picks first, so crowded domains like geography still get their turn in every season.
-- The day's four category ids are saved with its record, so a started harvest never changes under a player. Records from the earlier 7-harvest rotation (`LEGACY_HARVESTS`, h01–h07) still load.
-- Categories map to seasons in order: index 0 is Fall, 1 is Winter, 2 is Spring and 3 is Summer.
+`TIERS` (in `harvests.ts`) splits the 102 original categories into four difficulty tiers, one per season, one category from each per day. Several of them live on in the bank as knowledge questions.
 
-### Adding a category
+### Adding a category (legacy)
 
 1. Add a `Category` to the relevant file in `src/data/categories/`:
    - `id`, `prompt` (the text the player sees) and `criteria` (the precise scope)
@@ -133,6 +135,8 @@ See **[docs/ANSWER_SETS.md](docs/ANSWER_SETS.md)** for every category, its answe
 5. Ambiguous exact hits ("Korea", "George Bush") are rejected instead of guessed. If every candidate is a decoy, the answer counts as "Not quite".
 
 The result is conservative: typos like "intersteller", "michael jordon" and "south koera" are corrected, while short or near-miss inputs are rejected.
+
+Bank questions add: plurals ("mugs" → mug, "knives" → knife), describing words ("big red mug", "a pair of socks"), dictionary word lists for spelling questions, and stricter autocorrect on open questions. Answers an open question doesn't list go to the answer checker (see [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#how-an-answer-is-judged)).
 
 ## Ranks
 
@@ -265,7 +269,8 @@ Artifact database layout: `stats/d<day>` → `{ entries: { <resultId>: correct }
    VITE_SUPABASE_URL=https://<project>.supabase.co VITE_SUPABASE_ANON_KEY=<anon public key> npm run build
    ```
    Only the **anon** key goes in the build. Never put the `service_role` key in the frontend. `@supabase/supabase-js` is bundled but only used when these are set.
-5. **Deploy `dist/`** to any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages). Paths are relative, so a sub-path works.
+5. **Optional: the answer checker** for open questions. Run `supabase/migrations/20261216000000_answer_validation.sql`, deploy `supabase/functions/validate-answer` and add the `ANTHROPIC_API_KEY` secret. Steps and costs: [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#setting-up-the-answer-checker-optional). Without it, open questions count listed answers only.
+6. **Deploy `dist/`** to any static host (Netlify, Vercel, Cloudflare Pages, GitHub Pages). Paths are relative, so a sub-path works.
 
 Test the SQL locally (needs Postgres 14+ and a role that can create databases):
 ```bash
@@ -289,10 +294,11 @@ The game runs in the browser, so the server can check that a result is **possibl
 ## Limitations
 
 - **The game is client-side.** Records live in localStorage, so a player can clear storage to replay. Shared statistics are validated for plausibility on the server but can't prove a score was earned (see *Honest limits on cheating*). There are no accounts.
-- **Daily reset is 00:00 UTC**, which can fall in the middle of the day in some time zones.
+- **Daily reset is 12:00 a.m. New York time**, which falls in the evening or night elsewhere (9 p.m. in Los Angeles, 5 a.m. in London).
 - **Answer sets are snapshots** (see docs/ANSWER_SETS.md). Results after the snapshot date aren't included, e.g. the 2026 World Cup, 2026 Wimbledon, the 2025–26 NBA season, Dow changes after June 2025 and films after the dates listed.
 - **Recognition is conservative.** Heavy misspellings or unusual nicknames may come back as not recognized rather than guessed.
-- **Difficulty is hand-rated.** Tier placement reflects judgement about how well-known each list is, not play data. Moving a category is a one-line change in `TIERS`.
-- **Geography is the largest domain** (about a quarter of categories), so its categories come round a little less often than the rest.
+- **Difficulty is hand-rated** (1–3 per question), not measured from play data.
+- **Open questions need the checker to go beyond their lists.** Without it (including the claude.ai build), an unlisted but correct answer shows as not recognized. Each open question lists 40+ answers to keep that rare, and checked answers can be promoted into the bank.
+- **The AI judge can be wrong.** Confident decisions are shared at once; editors can review and overrule any of them (docs/QUESTION_BANK.md › Reviewing answers).
 - **WebGL is required.** Very old devices fall back to lower resolution but are not otherwise supported.
 - **The earlier source wasn't available**, so V2 is a rewrite. It ports behaviour recovered from the v1 build: the daily epoch, matcher design, share flow and storage migration.

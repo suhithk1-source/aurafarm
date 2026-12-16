@@ -426,6 +426,11 @@ button { font: inherit; color: inherit; }
 .ap-tag svg { color: color-mix(in srgb, var(--accent) 70%, #2a2a20); }
 .ap-count { font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ap-count b { font-weight: 800; color: var(--forest); }
+.ap-right { display: inline-flex; align-items: center; gap: 10px; }
+.ap-checking { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.ap-checking i { width: 7px; height: 7px; border-radius: 50%; background: var(--gold-deep); animation: ck-pulse 1.1s ease-in-out infinite; }
+.reduced .ap-checking i { animation: none; }
+@keyframes ck-pulse { 50% { opacity: 0.3; } }
 .prompt {
   margin: 0 4px 12px;
   font-family: var(--display);
@@ -523,6 +528,8 @@ button { font: inherit; color: inherit; }
 .fb-bad b { background: #b4553a; }
 .fb-warn { color: var(--warn); }
 .fb-warn b { background: var(--gold-deep); }
+.fb-wait { color: var(--muted); }
+.fb-wait b { background: #9aa38f; }
 .fb-sub { font-weight: 600; color: var(--muted); }
 .fb-sub::before { content: '·'; margin: 0 6px 0 2px; }
 .harvested {
@@ -868,3 +875,14 @@ button { font: inherit; color: inherit; }
 .share-status.ok::before { content: '✓ '; }
 .share-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .share-actions .btn { text-decoration: none; }
+
+/* Smallest phones (iPhone SE, 320 px): keep the aura pill on screen with the longest rank names. */
+@media (max-width: 359px) {
+  .topbar { gap: 6px; }
+  .tb-aura { padding: 0 12px; min-width: 0; }
+  .tb-aura .aura-orb { display: none; }
+  .tb-aura-text { min-width: 0; }
+  .rank-name { font-size: 10px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .tb-season { padding-right: 10px; }
+  .step { width: 8px; }
+}

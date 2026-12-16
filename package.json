@@ -10,7 +10,10 @@
     "test": "vitest run",
     "e2e": "node tests/e2e.mjs",
     "stats:seed": "vite-node scripts/stats-seed.ts",
-    "test:sql": "scripts/test-sql.sh"
+    "test:sql": "scripts/test-sql.sh",
+    "validator:sync": "node scripts/validator-sync.mjs",
+    "bank:check": "vite-node scripts/bank-check.ts",
+    "bank:schedule": "vite-node scripts/bank-schedule.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",
@@ -27,6 +30,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^7.0.2",
     "vite": "^6.4.6",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "wordlist-english": "^1.2.1"
   }
 }

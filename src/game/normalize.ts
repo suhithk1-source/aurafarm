@@ -1,3 +1,4 @@
+// Shared with the answer checker: supabase/functions/_shared/normalize.ts is a copy (npm run validator:sync).
 /** Normalize capitalization, accents, punctuation and whitespace. */
 export function normalize(s: string): string {
   return s
@@ -96,4 +97,64 @@ export function jaroWinkler(a: string, b: string): number {
   let p = 0;
   while (p < 4 && a[p] === b[p]) p++;
   return jaro + p * 0.1 * (1 - jaro);
+}
+
+const IRREGULAR: Record<string, string> = {
+  people: 'person', children: 'child', men: 'man', women: 'woman', feet: 'foot', teeth: 'tooth',
+  mice: 'mouse', geese: 'goose', oxen: 'ox', cacti: 'cactus', fungi: 'fungus', knives: 'knife',
+  leaves: 'leaf', wolves: 'wolf', loaves: 'loaf', halves: 'half', shelves: 'shelf', scarves: 'scarf',
+  calves: 'calf', lives: 'life', wives: 'wife', thieves: 'thief', hooves: 'hoof', elves: 'elf',
+};
+
+/**
+ * Possible singular forms of a normalized phrase (its last word changes). Over-generates on
+ * purpose ("cookies" → cookie, cooky): a form only counts if it names something the game knows.
+ */
+export function singularForms(n: string): string[] {
+  const i = n.lastIndexOf(' ');
+  const head = i >= 0 ? n.slice(0, i + 1) : '';
+  const w = n.slice(i + 1);
+  const out: string[] = [];
+  if (IRREGULAR[w]) out.push(IRREGULAR[w]);
+  else if (w.length > 3 && w.endsWith('s') && !/(ss|us|is)$/.test(w)) {
+    out.push(w.slice(0, -1));
+    if (/(ses|xes|zes|ches|shes|oes)$/.test(w)) out.push(w.slice(0, -2));
+    if (w.endsWith('ies') && w.length > 4) out.push(`${w.slice(0, -3)}y`);
+    if (w.endsWith('ves')) out.push(`${w.slice(0, -3)}f`, `${w.slice(0, -3)}fe`);
+  }
+  return out.map((s) => head + s);
+}
+
+/** Leading words that describe a thing without changing what it is ("big red mug" is a mug). */
+const MODIFIERS = new Set([
+  'a', 'an', 'the', 'some', 'my', 'your', 'any', 'one', 'two', 'three', 'many',
+  'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'black', 'white', 'brown', 'gray', 'grey',
+  'big', 'large', 'small', 'little', 'tiny', 'huge', 'giant', 'mini', 'tall', 'short', 'long',
+  'old', 'new', 'cute', 'nice', 'cool', 'fancy', 'cheap', 'broken', 'dirty', 'clean', 'shiny', 'regular', 'normal',
+]);
+const OF_PHRASES = /^(a |an |the )?(pair|piece|bottle|box|bag|can|jar|cup|glass|set|bunch|slice|bowl|packet|pack|tube|roll|stick|bar|loaf|sheet|stack|pile) of /;
+
+/** The phrase with leading descriptive words removed, or '' when nothing was removed. */
+export function stripModifiers(n: string): string {
+  let s = n.replace(OF_PHRASES, '');
+  const words = s.split(' ');
+  let k = 0;
+  while (k < words.length - 1 && MODIFIERS.has(words[k])) k++;
+  s = words.slice(k).join(' ');
+  return s !== n ? s : '';
+}
+
+/** Forms of a typed answer to try, most literal first: as typed, singular, without describing words. */
+export function inputForms(n: string): string[] {
+  const out = [n, ...singularForms(n)];
+  const bare = stripModifiers(n);
+  if (bare) out.push(bare, ...singularForms(bare));
+  return [...new Set(out)];
+}
+
+/** The comparison key of an answer nobody has listed yet, so "Red mugs" and "mug" count once. */
+export function looseKey(input: string): string {
+  const n = normalize(input);
+  const bare = stripModifiers(n) || n;
+  return compact(singularForms(bare)[0] ?? bare);
 }

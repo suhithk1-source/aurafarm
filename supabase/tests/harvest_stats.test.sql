@@ -1,6 +1,9 @@
 -- Behaviour tests for submit_harvest / harvest_stats. Run on a scratch database after
 -- auth_stub.sql, the migration and a seed for days 1–40 (see README › Statistics).
 \set ON_ERROR_STOP 1
+-- Shift the schedule so day 15 opened an hour ago, whatever today's date is.
+update public.daily_harvests set opens_at = opens_at + d, closes_at = closes_at + d
+  from (select now() - interval '1 hour' - opens_at as d from public.daily_harvests where day = 15) s;
 set role authenticated;
 
 create temp table t_log (name text, ok boolean, got text);
@@ -70,7 +73,7 @@ select pg_temp.expect('aura must match', public.submit_harvest(pg_temp.result('2
 select pg_temp.expect('rank must match', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"rank": "The Chosen One"}')), 'error', 'rank does not match score');
 select pg_temp.expect('season above answer count', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[999,0,0,0])), 'error', 'season score out of range');
 select pg_temp.expect('unknown day', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 9999)), 'error', 'unknown daily harvest');
-select pg_temp.expect('future day', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 30)), 'error', 'daily harvest not open');
+select pg_temp.expect('future day', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 30, '{"harvestKey": "q30"}')), 'error', 'daily harvest not open');
 select pg_temp.expect('wrong harvest key', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"harvestKey": "t16"}')), 'error', 'unknown daily harvest');
 select pg_temp.expect('mismatched harvest id', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"harvestId": "d14"}')), 'error', 'unknown daily harvest');
 select pg_temp.expect('old scoring version', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"scoringVersion": 1}')), 'error', 'unknown scoring version');
@@ -87,7 +90,7 @@ select pg_temp.expect('rate limited', public.submit_harvest(pg_temp.result('2000
 select pg_temp.as_player('00000000-0000-4000-8000-000000000013');
 select pg_temp.expect('yesterday, finished today: refused', public.submit_harvest(pg_temp.result('30000000-0000-4000-8000-000000000009', array[1,1,1,1], 14)), 'error', 'completion time outside the harvest');
 select pg_temp.as_player('00000000-0000-4000-8000-000000000011');
-select pg_temp.expect('yesterday, finished yesterday, submitted late (offline retry)', public.submit_harvest(pg_temp.result('30000000-0000-4000-8000-000000000001', array[1,1,1,1], 14, '{"completedAt": 1797249600000}')), 'status', 'stored');
+select pg_temp.expect('yesterday, finished yesterday, submitted late (offline retry)', public.submit_harvest(pg_temp.result('30000000-0000-4000-8000-000000000001', array[1,1,1,1], 14, jsonb_build_object('completedAt', (extract(epoch from now() - interval '13 hours') * 1000)::bigint))), 'status', 'stored');
 select pg_temp.expect('d14 separate', public.harvest_stats('d14'), 'total', '1');
 select pg_temp.expect('d15 unchanged', public.harvest_stats('d15'), 'total', '5');
 do $$ begin perform public.harvest_stats('x; drop table harvest_results'); raise exception 'FAIL bad id accepted'; exception when sqlstate '22023' then raise notice 'ok  bad harvest id refused'; end $$;

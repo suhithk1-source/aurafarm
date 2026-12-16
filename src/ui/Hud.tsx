@@ -5,13 +5,13 @@ import type { InsetRefs, Phase } from '../App';
 import { audio } from '../audio/audio';
 
 export interface Feedback {
-  tone: 'good' | 'bad' | 'warn';
+  tone: 'good' | 'bad' | 'warn' | 'wait';
   text: string;
   sub?: string;
   key: number;
 }
 
-const ICON: Record<Feedback['tone'], string> = { good: '✓', bad: '✕', warn: '↺' };
+const ICON: Record<Feedback['tone'], string> = { good: '✓', bad: '✕', warn: '↺', wait: '…' };
 
 /** Simple season glyphs (24×24, drawn in currentColor). */
 export function SeasonGlyph({ season, size = 20 }: { season: number; size?: number }) {
@@ -109,6 +109,7 @@ export function Hud(props: {
   const above = top - level;
   const nextFill = level >= top ? 0 : rankProgress(engine.correct);
   const fb = props.feedback;
+  const checking = [...engine.pending.values()].filter((p) => p.season === season).length;
 
   const secs = Math.max(0, Math.ceil(props.remaining / 1000));
   const frac = live || phase === 'ending' ? Math.max(0, Math.min(1, props.remaining / SEASON_MS)) : 1;
@@ -205,8 +206,15 @@ export function Hud(props: {
             <SeasonGlyph season={season} size={14} />
             {seasonName} category
           </span>
-          <span className="ap-count" aria-label={`${answers.length} accepted this season`}>
-            <b>{answers.length}</b> found
+          <span className="ap-right">
+            {checking > 0 && (
+              <span className="ap-checking" role="status" aria-label={`${checking} ${checking === 1 ? 'answer' : 'answers'} being checked`}>
+                <i aria-hidden="true" /> {checking} checking
+              </span>
+            )}
+            <span className="ap-count" aria-label={`${answers.length} accepted this season`}>
+              <b>{answers.length}</b> found
+            </span>
           </span>
         </div>
         <p className={`prompt${props.prompt ? '' : ' hidden'}`}>{props.prompt || ' '}</p>
