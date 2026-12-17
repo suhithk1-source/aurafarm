@@ -55,12 +55,13 @@ describe('reported answers (regressions)', () => {
   });
 });
 
-describe('autocorrect across the whole bank', () => {
-  it('recognises dropped, doubled and swapped letters in every answer', () => {
-    let total = 0;
-    let good = 0;
-    for (const q of ENABLED) {
-      if (q.dictionary || q.fuzzy === false) continue;
+describe('autocorrect across the whole bank: dropped, doubled and swapped letters', () => {
+  let total = 0;
+  let good = 0;
+  // One test per question, so a long sweep never blocks the test runner.
+  for (const q of ENABLED) {
+    if (q.dictionary || q.fuzzy === false) continue;
+    it(`${q.id}: recognises typos of its answers`, () => {
       const c = cat(q.id);
       const m = new Matcher(c);
       let t = 0;
@@ -73,13 +74,13 @@ describe('autocorrect across the whole bank', () => {
           if ((r.kind === 'match' && r.entity.id === e.id) || (r.kind === 'fanout' && r.entities.some((x) => x.id === e.id))) g++;
         }
       }
-      if (t) expect(g / t, q.id).toBeGreaterThan(0.95);
+      if (t) expect(g / t).toBeGreaterThan(0.95);
       total += t;
       good += g;
-    }
-    // The rest are genuinely ambiguous ("austrlia": Australia or Austria?) or real words.
-    expect(good / total).toBeGreaterThan(0.99);
-  }, 300_000);
+    });
+  }
+  // The rest are genuinely ambiguous ("austrlia": Australia or Austria?) or real words.
+  it('recognises over 99% overall', () => expect(good / total).toBeGreaterThan(0.99));
 });
 
 type Probes = Record<string, { accept?: string[]; reject?: string[] }>;
