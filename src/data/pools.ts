@@ -159,7 +159,7 @@ export const MLB_TEAMS = rows([
   ['Arizona Diamondbacks', 'diamondbacks', 'dbacks', 'd backs', 'arizona'],
   ['Atlanta Braves', 'braves', 'atlanta', 'boston braves', 'milwaukee braves'],
   ['Baltimore Orioles', 'orioles', 'os', 'baltimore', 'st louis browns'],
-  ['Boston Red Sox', 'red sox', 'sox', 'boston'],
+  ['Boston Red Sox', 'red sox', 'boston'],
   ['Chicago Cubs', 'cubs', 'chicago'],
   ['Chicago White Sox', 'white sox', 'chisox', 'chicago'],
   ['Cincinnati Reds', 'reds', 'cincinnati'],

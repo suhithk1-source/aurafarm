@@ -131,7 +131,19 @@ const MODIFIERS = new Set([
   'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'black', 'white', 'brown', 'gray', 'grey',
   'big', 'large', 'small', 'little', 'tiny', 'huge', 'giant', 'mini', 'tall', 'short', 'long',
   'old', 'new', 'cute', 'nice', 'cool', 'fancy', 'cheap', 'broken', 'dirty', 'clean', 'shiny', 'regular', 'normal',
+  'playing', 'doing', 'going',
 ]);
+/** Generic words players add around a name: "oak tree", "the Amazon river", "rigatoni pasta". */
+const HEADS = new Set(['tree', 'trees', 'river', 'pasta', 'noodle', 'noodles', 'bread', 'flower', 'flowers']);
+/** Titles players put before a character's name: "Princess Ariel" is Ariel. */
+const TITLES = new Set(['king', 'queen', 'prince', 'princess', 'emperor', 'empress', 'lord', 'lady', 'sir']);
+function stripHeads(n: string): string {
+  const w = n.split(' ');
+  if (w.length < 2) return '';
+  if (HEADS.has(w[w.length - 1])) return w.slice(0, -1).join(' ');
+  if (w[0] === 'river' || TITLES.has(w[0])) return w.slice(1).join(' ');
+  return '';
+}
 const OF_PHRASES = /^(a |an |the )?(pair|piece|bottle|box|bag|can|jar|cup|glass|set|bunch|slice|bowl|packet|pack|tube|roll|stick|bar|loaf|sheet|stack|pile) of /;
 
 /** The phrase with leading descriptive words removed, or '' when nothing was removed. */
@@ -181,6 +193,10 @@ export function inputForms(n: string): string[] {
   const out = [n, ...singularForms(n)];
   const bare = stripModifiers(n);
   if (bare) out.push(bare, ...singularForms(bare));
+  for (const f of [n, bare]) {
+    const h = f && stripHeads(f);
+    if (h) out.push(h, ...singularForms(h));
+  }
   return [...new Set(out)];
 }
 
@@ -188,7 +204,12 @@ export function inputForms(n: string): string[] {
 export function activityForms(forms: string[]): string[] {
   const seen = new Set(forms);
   const out: string[] = [];
-  for (const f of forms) for (const g of wordForms(f)) if (!seen.has(g)) seen.add(g), out.push(g);
+  // Only activity forms ("knit" → knitting), or the base of an activity ("long jumping" →
+  // long jump, "farming" → farmer): "hammer" must not become "ham", nor "drive" a driver.
+  for (const f of forms) {
+    const gerund = /ing$/.test(f);
+    for (const g of wordForms(f)) if (!seen.has(g) && (gerund || /ing$/.test(g))) seen.add(g), out.push(g);
+  }
   return out;
 }
 

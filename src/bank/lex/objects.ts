@@ -452,7 +452,7 @@ Inline skates | rollerblades : wheels pair
 Wagon | red wagon : wheels handle
 Stroller | pram | pushchair | buggy : wheels handle fold
 Wheelchair : wheels fold
-Shopping cart | trolley | shopping trolley : wheels handle
+Shopping cart | shopping trolley : wheels handle
 Suitcase | luggage | rolling suitcase : handle zipper wheels lock airport
 Briefcase : handle lock hinge
 Toolbox : lock

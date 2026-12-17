@@ -1,5 +1,6 @@
 import { MATCHER } from '../config';
 import type { Category, Entity } from '../data/types';
+import { COMMON } from '../bank/words/words';
 import { activityForms, compact, digits, editDistance, inputForms, jaroWinkler, looseKey, normalize, variants } from './normalize';
 
 const PRI_CANONICAL = 0;
@@ -14,6 +15,34 @@ export interface Known extends Entity {
 }
 
 export { inputForms, looseKey };
+
+/** A key that ignores doubled letters: "brocolli", "broccoli" and "brocoli" share one. */
+export const skeleton = (key: string) => key.replace(/(.)\1+/g, '$1');
+
+let knownBuilder: (() => Set<string>) | null = null;
+let known: Set<string> | null = null;
+/**
+ * Register the names of everything the game knows about, across every question (compact keys
+ * of canonical names). A typed name on that list is something real: "walrus" is never corrected
+ * into "walnut", nor "orca" into "oca".
+ */
+export function registerKnownNames(build: () => Set<string>) {
+  knownBuilder = build;
+  known = null;
+}
+const isKnownName = (key: string) => {
+  if (!knownBuilder) return false;
+  known ??= knownBuilder();
+  return known.has(key);
+};
+
+let common: Set<string> | null = null;
+/** Is this an ordinary English word? Such input is never autocorrected into an answer. */
+export function isCommonPhrase(n: string): boolean {
+  common ??= new Set(COMMON.split(' '));
+  // Only single words: a phrase like "check republic" is a misspelling, not a different answer.
+  return !n.includes(' ') && common.has(n);
+}
 
 export type MatchResult =
   | { kind: 'none' }
@@ -34,6 +63,7 @@ export class Matcher {
   private exact = new Map<string, Map<number, number>>();
   private fuzzyKeys: { key: string; idx: number; pri: number }[] = [];
   private fanout = new Map<string, number[]>();
+  private skel = new Map<string, Set<number>>();
 
   private words: Set<string> | null = null;
   private wordText: string | undefined;
@@ -77,6 +107,12 @@ export class Matcher {
       if (!m) this.exact.set(key, (m = new Map()));
       m.set(idx, Math.min(m.get(idx) ?? Infinity, p));
       if (key.length >= 3) this.fuzzyKeys.push({ key, idx, pri });
+      if (key.length >= 4) {
+        const sk = skeleton(key);
+        let s = this.skel.get(sk);
+        if (!s) this.skel.set(sk, (s = new Set()));
+        s.add(idx);
+      }
     }
   }
 
@@ -129,6 +165,11 @@ export class Matcher {
     }
     const w = this.word(forms);
     if (w) return { kind: 'match', entity: w, method: 'exact', corrected: false };
+    // A real word ("tear", "poll") is what the player meant: never "correct" it into an answer.
+    const realWord = isCommonPhrase(n) || isKnownName(original);
+    // Doubled letters don't matter: "brocolli" and "brocoli" are broccoli.
+    const sk = realWord ? null : this.skeletonMatch(forms);
+    if (sk) return sk;
     // "knit" for Knitting, "painter" for Painting: only when nothing above matched, and never
     // against a dictionary word list (where "knit" must not become "knitting").
     for (const form of activityForms(forms)) {
@@ -136,7 +177,32 @@ export class Matcher {
       if (r?.kind === 'match') return { ...r, corrected: true };
     }
     if (!this.fuzzy) return { kind: 'none' };
-    return this.fuzzyMatch(original);
+    if (realWord) return { kind: 'none' };
+    const fz = this.fuzzyMatch(original);
+    if (fz.kind !== 'none') return fz;
+    // Typos in a plural or with describing words: "red tomatoe s", "big brocollis".
+    for (const form of forms.slice(1)) {
+      const r = this.fuzzyMatch(compact(form));
+      if (r.kind === 'match') return r;
+    }
+    return fz;
+  }
+
+  private skeletonMatch(forms: string[]): MatchResult | null {
+    for (const f of forms) {
+      const key = compact(f);
+      if (key.length < 4) continue;
+      const hits = this.skel.get(skeleton(key));
+      if (!hits) continue;
+      if (hits.size === 1) {
+        const [i] = hits;
+        return { kind: 'match', entity: this.entities[i], method: 'fuzzy', corrected: true };
+      }
+      const ents = [...hits].map((i) => this.entities[i]);
+      if (ents.every((e) => e.id === ents[0].id)) return { kind: 'match', entity: ents[0], method: 'fuzzy', corrected: true };
+      return { kind: 'ambiguous', entities: ents, fuzzy: true };
+    }
+    return null;
   }
 
   private exactMatch(n: string, original: string): MatchResult | null {
@@ -164,8 +230,8 @@ export class Matcher {
 
   private fuzzyMatch(original: string): MatchResult {
     if (original.length < this.cfg.minFuzzyLength) return { kind: 'none' };
-    let max = this.maxDistance(original.length);
-    if (this.strict) max = original.length <= 5 ? 0 : original.length <= 9 ? Math.min(max, 1) : Math.min(max, 2);
+    // Length-adjusted Damerau-Levenshtein: 1 edit for 4-5 letters, 2 up to 11, 3 beyond.
+    const max = this.maxDistance(original.length);
     if (max <= 0) return { kind: 'none' };
     const dig = digits(original);
     const scored = new Map<number, { d: number; jw: number }>();
@@ -176,7 +242,7 @@ export class Matcher {
       const d = editDistance(original, f.key, max);
       if (d > max) continue;
       const jw = jaroWinkler(original, f.key);
-      if (jw < (this.strict ? Math.max(this.cfg.minJaroWinkler, 0.9) : this.cfg.minJaroWinkler)) continue;
+      if (jw < (this.strict ? Math.max(this.cfg.minJaroWinkler, 0.86) : this.cfg.minJaroWinkler)) continue;
       const prev = scored.get(f.idx);
       if (!prev || d < prev.d || (d === prev.d && jw > prev.jw)) scored.set(f.idx, { d, jw });
     }

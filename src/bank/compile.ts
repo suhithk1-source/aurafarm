@@ -26,7 +26,7 @@ export function spellOk(spell: Spell, name: string): boolean {
 }
 
 /** "Name — reason" → entity (the reason is for reviewers; players see only the name). */
-function rejectEntity(line: string): Entity {
+export function rejectEntity(line: string): Entity {
   const name = line.split(' — ')[0].trim();
   const [canonical, ...aliases] = name.split('|').map((s) => s.trim());
   return { id: slug(canonical), name: canonical, aliases };
@@ -43,7 +43,8 @@ function splitBySpell(e: Entity, spell: Spell): { pass?: Entity; fail?: Entity }
   const ok = names.filter((n) => spellOk(spell, n));
   const bad = names.filter((n) => !spellOk(spell, n));
   return {
-    pass: ok.length ? { id: e.id, name: ok[0].replace(/^./, (c) => c.toUpperCase()), aliases: ok.slice(1) } : undefined,
+    // A renamed answer ("Foam" kept only as "Spray foam") takes its new name's id: ids are slugs.
+    pass: ok.length ? { id: ok[0] === e.name ? e.id : slug(ok[0]), name: ok[0].replace(/^./, (c) => c.toUpperCase()), aliases: ok.slice(1) } : undefined,
     fail: bad.length ? { id: `${e.id}~`, name: bad[0], aliases: bad.slice(1) } : undefined,
   };
 }
@@ -121,8 +122,11 @@ export function compile(def: QuestionDef): Category {
   };
   const rejected = new Set<Slot>();
   for (const r of def.rejects ?? []) {
+    // Each name is its own wrong answer: "Guitar | violin — strings" must not show violin as Guitar.
     const e = rejectEntity(r);
-    rejected.add(settle([e.name, ...(e.aliases ?? [])].map(clean), 'invalid'));
+    for (const n of [e.name, ...(e.aliases ?? [])].map(clean).filter(Boolean)) {
+      rejected.add(settle([n.replace(/^./, (c) => c.toUpperCase())], 'invalid'));
+    }
   }
   if (def.extra) {
     for (const e of lexicon(`${def.id}-extra`, def.extra).entries) {
@@ -138,17 +142,20 @@ export function compile(def: QuestionDef): Category {
   const decoys: Entity[] = [];
   const unknowns: Entity[] = [];
   const ids = new Set<string>();
-  for (const { e: raw, status } of slots) {
-    let e = raw;
+  const unique = (e: Entity) => {
     while (ids.has(e.id)) e = { ...e, id: `${e.id}-` };
     ids.add(e.id);
+    return e;
+  };
+  for (const { e: raw, status } of slots) {
+    let e = raw;
     if (def.spell && status !== 'invalid') {
       const { pass, fail } = splitBySpell(e, def.spell);
-      if (fail) decoys.push(fail);
+      if (fail) decoys.push(unique(fail));
       if (!pass) continue;
       e = pass;
     }
-    (status === 'valid' ? valid : status === 'invalid' ? decoys : unknowns).push(e);
+    (status === 'valid' ? valid : status === 'invalid' ? decoys : unknowns).push(unique(e));
   }
 
   return {

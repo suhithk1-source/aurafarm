@@ -67,8 +67,8 @@ export const MATCHER = {
   /** Max Damerau-Levenshtein distance allowed, by input length (compact form, no spaces). */
   maxDistanceByLength: [
     [3, 0],
-    [7, 1],
-    [12, 2],
+    [5, 1],
+    [11, 2],
     [Infinity, 3],
   ] as [number, number][],
   minJaroWinkler: 0.85,

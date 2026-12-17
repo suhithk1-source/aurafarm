@@ -217,14 +217,10 @@ Link : sword
 Ganondorf | ganon : villain sword royal
 King Dedede : royal
 King Boo : royal
-Queen Elsa :
 King Louie : royal
-King Joffrey :
 King Kai :
-Prince Ali :
 Black Panther :
 Thor :
-Queen Amidala :
 Kristoff :
 Hans | prince hans : royal villain
 Sultan : royal

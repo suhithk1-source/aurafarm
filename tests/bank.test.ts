@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENABLED, QUESTIONS, QUESTION_BY_ID, questionCategory } from '../src/bank';
 import { spellOk } from '../src/bank/compile';
+import { CURATED, PINNED_DAYS } from '../src/bank/curated';
 import { BANK_START_DAY, MIN_REPEAT_DAYS, questionsForDay } from '../src/bank/schedule';
 import { RANKS, rankFor } from '../src/config';
 import { harvestCategories, harvestForDay } from '../src/game/daily';
@@ -35,10 +36,11 @@ describe('question bank', () => {
     }
   });
 
-  it('has enough questions for 60 days without a repeat, mostly open-ended thinking', () => {
-    expect(ENABLED.length).toBeGreaterThanOrEqual(240);
+  it('serves only curated questions, enough for weeks without a repeat', () => {
+    expect(ENABLED.length).toBeGreaterThanOrEqual(80);
+    for (const q of ENABLED) expect(CURATED.has(q.id), q.id).toBe(true);
     const thinking = ENABLED.filter((q) => q.kind === 'thinking').length / ENABLED.length;
-    expect(thinking).toBeGreaterThan(0.72);
+    expect(thinking).toBeGreaterThan(0.5);
   });
 
   it('gives every enabled open question a solid starting answer bank', () => {
@@ -63,14 +65,20 @@ describe('daily schedule', () => {
     expect(harvestCategories(h).map((c) => c.id)).toEqual(h.categories);
   });
 
-  it('never repeats a question within 60 days, nor a family or two narrow questions in a day', () => {
+  it('keeps the days already served (16 and 17) on the questions players saw', () => {
+    for (const [d, ids] of Object.entries(PINNED_DAYS)) expect(questionsForDay(Number(d))).toEqual(ids);
+  });
+
+  it('never repeats a question within the repeat gap, nor a family in a day; knowledge in proportion', () => {
     const last = new Map<string, number>();
     let knowledge = 0;
-    for (let d = BANK_START_DAY; d < BANK_START_DAY + 500; d++) {
+    const start = Math.max(...Object.keys(PINNED_DAYS).map(Number)) + 1;
+    expect(MIN_REPEAT_DAYS).toBeGreaterThanOrEqual(15);
+    for (let d = start; d < start + 500; d++) {
       const qs = questionsForDay(d).map((id) => QUESTION_BY_ID.get(id)!);
       expect(new Set(qs.map((q) => q.family)).size, `day ${d}`).toBe(4);
-      expect(qs.filter((q) => q.narrow).length, `day ${d}`).toBeLessThanOrEqual(1);
-      expect(qs.filter((q) => q.kind === 'knowledge').length, `day ${d}`).toBeLessThanOrEqual(1);
+      expect(qs.filter((q) => q.narrow).length, `day ${d}`).toBeLessThanOrEqual(2);
+      expect(qs.filter((q) => q.kind === 'knowledge').length, `day ${d}`).toBeLessThanOrEqual(2);
       knowledge += qs.filter((q) => q.kind === 'knowledge').length;
       for (const q of qs) {
         const prev = last.get(q.id);
@@ -79,13 +87,13 @@ describe('daily schedule', () => {
         expect(q.enabled, q.id).not.toBe(false);
       }
     }
-    expect(knowledge / 2000).toBeGreaterThan(0.15);
-    expect(knowledge / 2000).toBeLessThan(0.26);
+    const share = ENABLED.filter((q) => q.kind === 'knowledge').length / ENABLED.length;
+    expect(Math.abs(knowledge / 2000 - share)).toBeLessThan(0.05);
   });
 
   it('rotates question types across seasons', () => {
     const slots = new Set<number>();
-    for (let d = BANK_START_DAY; d < BANK_START_DAY + 20; d++) {
+    for (let d = 18; d < 38; d++) {
       questionsForDay(d).forEach((id, k) => QUESTION_BY_ID.get(id)!.kind === 'knowledge' && slots.add(k));
     }
     expect(slots.size).toBe(4);

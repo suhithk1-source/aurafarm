@@ -1,10 +1,14 @@
-import { ENABLED } from './index';
+import { PINNED_DAYS } from './curated';
+import { ENABLED, QUESTION_BY_ID } from './index';
 import type { QuestionDef } from './types';
 
 /** The first day served from the question bank (Harvest #16, 16 Dec 2026). Earlier days keep their old harvests. */
 export const BANK_START_DAY = 16;
-/** A question is not served again within this many days, while the bank is large enough. */
-export const MIN_REPEAT_DAYS = 60;
+/**
+ * A question is not served again within this many days: as long as the bank allows (a full
+ * cycle through it, less a few days of slack so the other rules can still be met).
+ */
+export const MIN_REPEAT_DAYS = Math.min(60, Math.floor(ENABLED.length / 4) - 5);
 /** Questions of one family (two flag questions, two "made of" questions…) are kept this far apart. */
 const FAMILY_GAP = 5;
 
@@ -62,11 +66,15 @@ function pick(day: number): string[] {
     return best;
   };
 
-  // About 80% thinking, 20% knowledge: one knowledge question on four days out of five.
+  // Knowledge questions in the same share as the bank, so neither kind runs out first:
+  // 4 × share per day on average, the first one leading (it moves season below).
   const knowledge = ENABLED.filter((q) => q.kind === 'knowledge');
   const thinking = ENABLED.filter((q) => q.kind === 'thinking');
-  const withKnowledge = day % 5 !== 0;
-  for (const pool of [withKnowledge ? knowledge : thinking, thinking, thinking, thinking]) {
+  const share = (4 * knowledge.length) / ENABLED.length;
+  const nk = Math.floor((day + 1) * share) - Math.floor(day * share);
+  const withKnowledge = nk > 0;
+  const pools = [0, 1, 2, 3].map((i) => (i < nk ? knowledge : thinking));
+  for (const pool of pools) {
     const q = choose(pool, 2) ?? choose(pool, 1) ?? choose(pool, 0) ?? choose(ENABLED, 0)!;
     chosen.push(q);
     families.add(q.family);
@@ -87,10 +95,21 @@ function pick(day: number): string[] {
   return order.map((q) => q.id);
 }
 
+function next(day: number): string[] {
+  const pinned = PINNED_DAYS[day];
+  if (!pinned) return pick(day);
+  for (const id of pinned) {
+    lastUsed.set(id, day);
+    const q = QUESTION_BY_ID.get(id);
+    if (q) familyLast.set(q.family, day);
+  }
+  return [...pinned];
+}
+
 /** The four question IDs served on a day (Fall, Winter, Spring, Summer). The same for everyone. */
 export function questionsForDay(day: number): [string, string, string, string] {
   const d = Math.max(BANK_START_DAY, Math.floor(day));
-  while (days.length <= d - BANK_START_DAY) days.push(pick(BANK_START_DAY + days.length));
+  while (days.length <= d - BANK_START_DAY) days.push(next(BANK_START_DAY + days.length));
   return [...days[d - BANK_START_DAY]] as [string, string, string, string];
 }
 

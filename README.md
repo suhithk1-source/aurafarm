@@ -91,14 +91,14 @@ Feedback for each submission:
 - **Not quite**: a real, recognized entity that doesn't fit the category (e.g. "Napoleon Dynamite" for DiCaprio films).
 - **Already answered**: the same entity was already accepted this season.
 - **Not recognized**: nothing matched with enough confidence, or the input is ambiguous (e.g. "Korea").
-- **Answer lists**: every question's list is the judge. Open questions list at least 50 answers each, with plurals, describing words and small typos handled. An answer that isn't listed shows as not recognized. See [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md).
+- **Answer lists**: every question's list is the judge. Only 100 questions are served: those whose right answers can be listed completely and that passed two blind reviews (15,638 probe answers, zero misses, zero false accepts). Plurals, describing words, nicknames, other spellings and typos are handled. See [docs/QUESTION_BANK.md](docs/QUESTION_BANK.md#quality-control-how-a-question-earns-its-place).
 
 The game shows no hints and no count of remaining answers. After the harvest, the review shows the full list for each season.
 
 ## Daily harvests
 
 - `daily.ts` computes the day number from `EPOCH_UTC` (2026-12-01 = Harvest #1). Every player rolls over at **12:00 a.m. New York time** (Eastern, daylight saving included), which keeps everyone on the same puzzle.
-- **From Harvest #16** the four questions come from the question bank (`src/bank`): about 80% open "thinking" prompts anyone can attempt ("Name something that has a handle") and 20% knowledge prompts. No question returns within 60 days, no two questions on a day share a family or subject, and question types rotate across seasons. Full details, and how to add questions: **[docs/QUESTION_BANK.md](docs/QUESTION_BANK.md)**.
+- **From Harvest #16** the four questions come from the question bank (`src/bank`): about 60% open "thinking" prompts anyone can attempt ("Name a farm animal") and 40% knowledge prompts. No question returns within 20 days, no two questions on a day share a family or subject, and question types rotate across seasons. Full details, and how to add questions: **[docs/QUESTION_BANK.md](docs/QUESTION_BANK.md)**.
 - Harvests #1–15 used the earlier tiered category schedule (below), kept so old records replay exactly.
 - The day's four question ids are saved with its record, so a started harvest never changes under a player. Records from the earlier 7-harvest rotation (`LEGACY_HARVESTS`, h01–h07) still load.
 - Questions map to seasons in order: index 0 is Fall, 1 is Winter, 2 is Spring and 3 is Summer.
@@ -298,7 +298,7 @@ The game runs in the browser, so the server can check that a result is **possibl
 - **Answer sets are snapshots** (see docs/ANSWER_SETS.md). Results after the snapshot date aren't included, e.g. the 2026 World Cup, 2026 Wimbledon, the 2025–26 NBA season, Dow changes after June 2025 and films after the dates listed.
 - **Recognition is conservative.** Heavy misspellings or unusual nicknames may come back as not recognized rather than guessed.
 - **Difficulty is hand-rated** (1–3 per question), not measured from play data.
-- **Only listed answers count.** An unlisted but correct answer shows as not recognized. Each open question lists at least 50 answers (median about 75) to keep that rare; add more to `src/bank/more.ts` as you spot gaps.
+- **Only listed answers count.** An unlisted but correct answer shows as not recognized. Served questions are chosen and reviewed so that this is rare; add missing answers to `src/bank/audit/` and a probe to `tests/probes/` as you spot gaps.
 - **The AI judge can be wrong.** Confident decisions are shared at once; editors can review and overrule any of them (docs/QUESTION_BANK.md › Reviewing answers).
 - **WebGL is required.** Very old devices fall back to lower resolution but are not otherwise supported.
 - **The earlier source wasn't available**, so V2 is a rewrite. It ports behaviour recovered from the v1 build: the daily epoch, matcher design, share flow and storage migration.

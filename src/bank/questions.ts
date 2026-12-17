@@ -5,6 +5,8 @@ import { FOODS } from './lex/foods';
 import { GAMES_TABLE, HOBBIES, INSTRUMENTS, MISC, PROFESSIONS, SPORTS } from './lex/activities';
 import { MOVIES } from './lex/movies';
 import { OBJECTS } from './lex/objects';
+import { AUDITS } from './audit';
+import { CURATED } from './curated';
 import { EXTRA_REJECTS, MORE_ANSWERS, MORE_ANSWERS_2 } from './more';
 import type { QuestionDef, Topic } from './types';
 
@@ -482,7 +484,7 @@ export const QUESTIONS: QuestionDef[] = [
     rejects: ['Mulberry — no P', 'Cherimoya — no P', 'Durian — no P', 'Banana — no P'] }),
   word('wd-double', 'Name an English word containing a double letter', ['words'], 'Any common English word with the same letter twice in a row: apple, coffee, balloon. Proper nouns do not count.', { dictionary: 'DOUBLE', spell: { double: true }, fuzzy: false, pool: '8,000+', difficulty: 1 }),
   word('wd-prof-d', 'Name a profession with a one-word title beginning with D', ['professions'], 'Jobs with a one-word title starting with D (dentist, driver, designer).', { from: [PROFESSIONS], spell: { start: 'd', oneWord: true }, narrow: true, pool: '30',
-    extra: 'Dentist : \nDoctor : \nDriver : \nDesigner : \nDancer : \nDetective : \nDiplomat : \nDeveloper : \nDirector : \nDermatologist : \nDecorator : \nDispatcher : \nDoorman : \nDockworker : \nDeckhand : \nDrummer : \nDietitian : \nDistiller : \nDrafter : \nDressmaker : \nDoula : \nDiver : \nDeejay | dj : \nDairyman | dairy farmer : \nDealer : \nDean : \nDetailer : \nDemolitionist : \nDrywaller : \nDraftsman : \nDentist : \nDispensing optician : \nDog walker : \nDrillers | driller : \nDyer : \nDecoy : \nDuke : ',
+    extra: 'Dentist : \nDoctor : \nDriver : \nDesigner : \nDancer : \nDetective : \nDiplomat : \nDeveloper : \nDirector : \nDermatologist : \nDecorator : \nDispatcher : \nDoorman : \nDockworker : \nDeckhand : \nDrummer : \nDietitian : \nDistiller : \nDrafter : \nDressmaker : \nDoula : \nDiver : \nDeejay | dj : \nDairyman : \nDealer : \nDean : \nDetailer : \nDemolitionist : \nDrywaller : \nDraftsman : \nDentist : \nDispensing optician : \nDog walker : \nDrillers | driller : \nDyer : \nDecoy : \nDuke : ',
     rejects: ['Dog walker — two words', 'Duke — a title, not a profession', 'Decoy — not a profession'] }),
   word('wd-body-s', 'Name a body part beginning with the letter S', ['people'], 'Parts of the human body starting with S.', { from: [MISC], accept: ['body'], spell: { start: 's' }, narrow: true, pool: '25',
     extra: 'Skin : \nSkull : \nSpine : \nShoulder : \nStomach : \nShin : \nSole : \nScalp : \nSeptum : \nSternum : \nSpleen : \nShoulder blade : \nSinus : \nSmall intestine : \nSweat gland : \nSpinal cord : \nSaliva gland : \nSideburns : \nSkeleton : \nSnout : \nSacrum : \nScapula : \nSclera : \nSphincter : \nStapes : \nSemicircular canals : \nSoft palate : \nSole of the foot : \nSinew : \nSkin cells : \nStomach muscles : \nSpinal disc : \nSuprarenal gland : \nSeminal vesicle : \nScrotum : ',
@@ -501,7 +503,7 @@ export const QUESTIONS: QuestionDef[] = [
     extra: 'Shirt : \nShoes : \nSocks : \nSweater : \nScarf : \nSkirt : \nShorts : \nSandals : \nSneakers : \nSlippers : \nSuit : \nSunglasses : \nSweatshirt : \nSweatpants : \nSwimsuit : \nSuspenders : \nStilettos : \nStockings : \nSari : \nSarong : \nShawl : \nSombrero : \nStetson : \nSnapback : \nSnow boots : \nSki jacket : \nSki goggles : \nSleep mask : \nSmartwatch : \nSash : \nSequin dress : \nSlip : \nSmock : \nSpats : \nSpandex : \nSports bra : \nSun hat : \nSuede jacket : \nSkinny jeans : \nSlacks : \nSlingback : \nSkort : \nSnood : \nStole : \nSweatband : \nSabots : \nSafety goggles : \nShin guards : \nShoulder pads : \nSkates : \nSkullcap : \nSlides : \nSlip-ons : \nSnowsuit : \nSoccer cleats : \nSpacesuit : \nSpurs : \nSuspender belt : \nSwim trunks : \nSwim cap : \nSafety vest : \nScrubs : \nSuit jacket : \nSundress : \nSweater vest : \nScrunchie : \nStud earrings | studs : \nSignet ring : ' }),
   word('wd-sport-b', 'Name a sport whose name contains the letter B', ['sports'], 'Sports whose name contains a B (basketball, boxing, bowling).', { from: [SPORTS], spell: { has: ['b'] }, pool: '40', narrow: true,
     extra: 'Basketball : \nBaseball : \nBoxing : \nBowling : \nBadminton : \nBobsleigh : \nBiathlon : \nBMX : \nBouldering : \nBeach volleyball : \nBilliards : \nBodybuilding : \nBocce : \nBull riding : \nBandy : \nBase jumping : \nBreaking : \nBreakdancing : \nBodyboarding : \nBowls : \nBoccia : \nBroomball : \nBarrel racing : \nBossaball : \nKickboxing : \nSnowboarding : \nSkateboarding : \nWakeboarding : \nRugby : \nFootball : \nSoftball : \nDodgeball : \nNetball : \nHandball : \nKickball : \nPaintball : \nClimbing : \nSnowboard cross : \nRock climbing : \nMountain biking : \nTable tennis (ping pong) | ping pong : \nBobsled : \nBallet : \nBadminton : \nBouldering : \nBull fighting | bullfighting : \nFrisbee : \nUltimate frisbee : \nBadminton : ',
-    rejects: ['Ping pong — no B (table tennis)', 'Ballet — not a sport here', 'Bullfighting — not accepted'] }),
+    rejects: ['Ballet — not a sport here', 'Bullfighting — not accepted'] }),
   word('wd-ology', 'Name an English word ending in "ology"', ['words', 'science'], 'English words ending in -ology: biology, geology, apology.', { dictionary: 'OLOGY', spell: { end: 'ology' }, fuzzy: true, narrow: true, pool: '60', kind: 'knowledge', difficulty: 3,
     extra: 'Biology : \nGeology : \nApology : \nTechnology : \nPsychology : \nSociology : \nAstrology : \nMythology : \nTheology : \nZoology : \nEcology : \nAnthology : \nArchaeology : \nAnthropology : \nCardiology : \nDermatology : \nNeurology : \nOncology : \nRadiology : \nPathology : \nPharmacology : \nToxicology : \nVirology : \nMicrobiology : \nEntomology : \nEtymology : \nMeteorology : \nCriminology : \nIdeology : \nMethodology : \nTerminology : \nChronology : \nCosmology : \nMorphology : \nGenealogy : \nTrilogy : \nAnalogy : \nPhrenology : \nSeismology : \nVolcanology : \nPaleontology : \nOrnithology : \nIchthyology : \nHerpetology : \nMycology : \nHematology : \nImmunology : \nGynecology : \nUrology : \nOphthalmology : \nAudiology : \nEndocrinology : \nNephrology : \nGastroenterology : \nEpidemiology : \nPhysiology : \nHistology : \nCytology : \nGerontology : \nPhonology : \nMusicology : \nEgyptology : \nScientology : \nNumerology : \nTautology : \nHydrology : \nPenology : \nOdontology : \nPedology : \nSemiology : \nKinesiology : \nOntology : \nEschatology : \nDeontology : \nTypology : \nTopology : \nCriminology : ',
     rejects: ['Genealogy — ends in -logy, not -ology', 'Analogy — ends in -logy', 'Trilogy — ends in -logy'] }),
@@ -811,4 +813,23 @@ for (const q of QUESTIONS) {
   }
   const no = EXTRA_REJECTS[q.id];
   if (no) q.rejects = [...(q.rejects ?? []), ...no];
+}
+
+// Review-pass additions (src/bank/audit). List-based (legacy) questions take theirs in index.ts.
+for (const q of QUESTIONS) {
+  const a = AUDITS[q.id];
+  if (!a || q.legacy) continue;
+  if (a.add?.length) {
+    const lines = a.add.map((m) => `${m} : `).join('\n');
+    q.extra = q.extra ? `${q.extra}\n${lines}` : lines;
+  }
+  if (a.reject?.length) q.rejects = [...(q.rejects ?? []), ...a.reject];
+}
+
+// Only curated questions (complete answer lists, passed review) are served.
+for (const q of QUESTIONS) {
+  if (q.enabled !== false && !CURATED.has(q.id)) {
+    q.enabled = false;
+    q.note = 'Retired from the schedule: its right answers cannot be listed completely.';
+  }
 }

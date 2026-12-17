@@ -8,10 +8,10 @@ write criteria and keep answers up to date.
 
 | | |
 |---|---|
-| Questions | 280 defined, 263 enabled (`npm run bank:check` prints the current totals) |
-| Mix | about 80% **thinking** (open, creative recall: "Name something that has a handle") and 20% **knowledge** ("Name a country containing the letter Z") |
+| Questions | 280 defined, **100 served**: only questions whose right answers could be listed completely and that passed two blind reviews (`src/bank/curated.ts`; `npm run bank:check` prints the totals) |
+| Mix | about 60% **thinking** ("Name a farm animal") and 40% **knowledge** ("Name a country with a Mediterranean coastline") |
 | Per day | 4 questions, one per season, easiest first; no two from the same family, no two narrow ones |
-| Repeats | no question returns within **60 days**; the same family never runs two days in a row (in practice ≥ 5 days apart) |
+| Repeats | no question returns within **20 days** (bank size ÷ 4 − 5, capped at 60); the same family never runs two days in a row |
 | Same for everyone | the schedule is a pure function of the day number; reset is 12:00 a.m. New York time |
 
 ## Files
@@ -26,6 +26,11 @@ src/bank/
   words/words.ts    dictionary word lists for spelling questions (built by scripts/build-words.mjs)
   schedule.ts       which four questions each day gets
   index.ts          QUESTIONS, ENABLED, questionCategory(id)
+  curated.ts        the questions that are served (everything else is retired), and pinned days
+  audit/*.ts        answer-bank audits from the review passes: added answers and aliases, rejects,
+                    merged duplicates ("same") and wrong aliases removed ("unalias")
+tests/probes/*.json blind review probes: per question, answers that must count and must not
+scripts/qc.ts       runs the probes: npx vite-node scripts/qc.ts [question ids]
 src/game/
   normalize.ts      normalization, plurals, describing words, answer keys (shared with the checker)
   matcher.ts        recognition and conservative autocorrect
@@ -121,8 +126,17 @@ would cost money for every new answer, so the build only turns it on with
 
 1. **Recognition** (`matcher.ts`), in the browser: normalize; try the answer as typed, in the
    singular ("mugs"), and without describing words ("big red mug" → "mug"); aliases ("TV" =
-   "television", "sofa" = "couch", "bike" = "bicycle"); then conservative autocorrect (strict on
-   open questions: no fix for short words, one letter for medium ones).
+   "television", "sofa" = "couch", "bike" = "bicycle"); then:
+   - generic words around a name: "oak tree", "the Amazon river", "rigatoni pasta", "playing golf",
+     "Princess Ariel";
+   - doubled letters don't matter ("brocolli", "brocoli" → broccoli);
+   - activity forms ("knit" → knitting, "long jumping" → long jump, "farming" → farmer);
+   - autocorrect by Damerau-Levenshtein distance (a swapped pair counts as one edit), scaled to
+     length: none up to 3 letters, 1 up to 5, 2 up to 11, 3 beyond; plus a similarity floor and a
+     margin, so a typo close to two answers ("austrlia") is never guessed.
+   Autocorrect never turns a real word into an answer: an input that is a common English word
+   (`COMMON` in words.ts, about 37,000 words) or a name the bank knows ("Walrus", "Orca") is taken
+   as typed. A name that exactly fits two right answers ("Congo") counts once for each.
 2. **Listed answer** → counted (or "Not quite" for a reject) at once.
 3. **Closed question, not listed** → "Not recognized". Closed lists are complete.
 4. **Open question, not listed** → "Not recognized", the same as a closed question. Only with the
@@ -220,10 +234,40 @@ list cost nothing. The default model is the most capable one; `VALIDATOR_MODEL=c
 much cheaper and is usually good enough for these short yes/no calls. Each player is limited to 60
 checks a minute.
 
+## Quality control: how a question earns its place
+
+A question is served only if it is in `CURATED` (`src/bank/curated.ts`), and it gets there only by
+passing these steps:
+
+1. **Bounded criteria.** Its right answers must be listable in full. Questions whose answers are
+   effectively unlimited or come down to judgement ("Name a vehicle", "Name a natural source of
+   energy", "Name something with a handle") are retired, however popular.
+2. **Expansion by subcategory.** Reviewers list answers subgroup by subgroup (for birds:
+   songbirds, raptors, seabirds, waterfowl, game birds, flightless, tropical, regional names…),
+   with international and unconventional answers, nicknames, abbreviations, other spellings and
+   common misspellings. These go in `src/bank/audit/*.ts`.
+3. **Blind probes.** A separate reviewer who cannot see the bank writes, per question, about 40
+   answers that must count (common, obscure, misspelled, plural, nicknamed) and about 15 that must
+   not (near misses, wrong criterion, real words that look like a typo). Two independent passes so
+   far: `tests/probes/*-1.json` and `*-2.json`, 15,638 probes in all.
+4. **Fix or retire.** `scripts/qc.ts` lists every miss and false accept. Each is fixed in the bank
+   (or, where the reviewer was wrong or the answer is debatable, the probe is corrected); a question
+   that cannot be made complete is retired.
+5. **Regression tests** (`tests/answers.test.ts`) then hold every served question to zero misses
+   and zero false accepts on its probes, at least 15 probes each.
+
+To add a question: write it, expand its list, add it to `CURATED`, write blind probes (ideally by
+someone else), and run `npx vite-node scripts/qc.ts <id>` until it is clean.
+
 ## Tests
 
-- `tests/bank.test.ts`: every question compiles with complete metadata; schedule (4 per day, 60-day
-  gap, family spacing, knowledge share, same for everyone); recognition (plurals, aliases, describing
+- `tests/answers.test.ts`: reported misses (brocolli, Jon Snow, knit), misspellings, real words
+  never corrected, one count per answer however spelled, two answers for one name ("Congo"); a sweep
+  of dropped, doubled and swapped letters in every answer of every served question (99.2%
+  recognised; the rest are genuinely ambiguous, such as "austrlia"); and the blind probes.
+
+- `tests/bank.test.ts`: every question compiles with complete metadata; only curated questions are
+  served; schedule (4 per day, pinned days, repeat gap, family spacing, knowledge share, same for everyone); recognition (plurals, aliases, describing
   words, autocorrect limits); duplicates; pending answers (original season and time, no double
   credit, settle before results, offline fallback); scoring unchanged.
 - `tests/validator-core.test.ts`: the checker's rules: key checks against every kind of key the

@@ -177,7 +177,12 @@ export class HarvestEngine {
         round.wrong++;
         return m.fuzzy ? { type: 'unrecognized' } : { type: 'incorrect', name: '' };
       }
-      return m.fuzzy ? (round.wrong++, { type: 'unrecognized' }) : { type: 'ambiguous' };
+      if (m.fuzzy) return (round.wrong++, { type: 'unrecognized' });
+      // "Congo" or "New York" names two right answers exactly: count one, then the other.
+      const valid = m.entities.filter((e) => e.status === 'valid');
+      if (valid.length !== m.entities.length) return { type: 'ambiguous' };
+      entity = valid.find((e) => !round.used.has(e.id));
+      if (!entity) return { type: 'duplicate', name: valid.map((e) => e.name).join(' & ') };
     } else {
       entity = m.entity;
       corrected = m.corrected;
