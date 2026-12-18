@@ -421,9 +421,9 @@ await test('stats: percentile counts half of the ties; bins by rank; the rank ch
   assert.match(tip, /14% of today’s farmers/);
   assert.doesNotMatch(tip, /player|correct today/);
   assert.equal(await mine.count(), 1);
-  // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; sample size 7.
+  // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; no farmer count.
   assert.match(t, /\b11\s*Daily average/);
-  assert.match(t, /\b7\s*Farmers so far/);
+  assert.doesNotMatch(t, /Farmers so far/);
 });
 
 await test('playing shows aura only; the rank ladder appears with the results', async (page) => {
@@ -456,12 +456,11 @@ await test('stats: refresh and revisit never double-count; other days stay separ
   await seed(page, [1, 2, 9], { [`d${today() - 1}`]: [5, 5, 5, 5, 5, 5, 5, 5] });
   await finishWith(page, 4);
   await page.waitForSelector('.cmp-headline');
-  assert.match(await cmpText(page), /\b4\s*Farmers so far/);
+  assert.match(await cmpText(page), /You finished in the 66th percentile/);
   await page.reload();
   await page.waitForTimeout(800);
   await page.click('text=View Harvest');
   await page.waitForSelector('.cmp-headline', { timeout: 8000 });
-  assert.match(await cmpText(page), /\b4\s*Farmers so far/);
   assert.match(await cmpText(page), /You finished in the 66th percentile/);
   await page.goto('about:blank');
   await page.goto(MOCK);
@@ -482,7 +481,7 @@ await test('stats: live update when more farmers finish', async (page) => {
   await af(page, (d) => { window.__afStats.add(`d${d}`, 1); window.__afStats.add(`d${d}`, 2); }, today());
   // Coming back to the tab refreshes at once (the 45 s poll does the same while it stays open).
   await af(page, () => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForFunction(() => /\b4\s*Farmers so far/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
+  await page.waitForFunction(() => /66th percentile/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
   assert.match(await cmpText(page), /You finished in the 66th percentile/);
   // Ranks move with the percentile while provisional, and the aura follows.
   assert.equal(await page.locator('.results-rank').innerText(), 'Aura Merchant');
