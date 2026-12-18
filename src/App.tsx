@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
-  COMPLETE_HOLD_MS, DESCENT_MS, RANKS, SEASON_MS, SEASONS, TRANSITION_MS, TRANSITION_MS_REDUCED,
+  COMPLETE_HOLD_MS, DESCENT_MS, SEASON_MS, SEASONS, TRANSITION_MS, TRANSITION_MS_REDUCED,
 } from './config';
 import { dayNumber, harvestCategories, harvestForDay } from './game/daily';
 import { HarvestEngine, type Judgements, type SubmitResult } from './game/engine';
@@ -10,7 +10,7 @@ import { applyOneTimeReset, store, streak, type DailyRecord, type Prefs } from '
 import { audio } from './audio/audio';
 import { World } from './scene/World';
 import { Landing } from './ui/Landing';
-import { Hud, type Feedback } from './ui/Hud';
+import { Hud, Ladder, type Feedback } from './ui/Hud';
 import { Results } from './ui/Results';
 import { HowTo } from './ui/HowTo';
 import { Corner } from './ui/Corner';
@@ -59,7 +59,6 @@ export function App() {
   const [season, setSeason] = useState(0);
   const [remaining, setRemaining] = useState(SEASON_MS);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [banner, setBanner] = useState<{ name: string; key: number } | null>(null);
   const [card, setCard] = useState<{ kicker: string; title: string; sub?: string; key: number } | null>(null);
   const [howTo, setHowTo] = useState(false);
   const [prefs, setPrefs] = useState<Prefs>(store.loadPrefs);
@@ -452,22 +451,11 @@ export function App() {
   const seasonName = SEASONS[season];
 
   /* ───────── ranks: the percentile among today's finishers ───────── */
-  // While playing, the running total is compared with everyone who has already finished (a
-  // projection: it only firms up when the game ends); after the harvest, the final total is.
-  const stats = useHarvestStats(day, engine.correct, playing || phase === 'harvest', phase === 'harvest');
-  const projected = playing && stats.status === 'ready' ? stats.cmp.level : null;
+  // Ranks are relative, so they appear once the harvest is over: the final total is compared
+  // with everyone else who finished today. While playing, the HUD shows aura only.
+  const stats = useHarvestStats(day, engine.correct, phase === 'harvest', phase === 'harvest');
   const view = rankView(stats, engine.correct);
   const farmLevel = phase === 'harvest' && view.kind === 'ranked' ? view.rank.level : 0;
-  const lastProjected = useRef<number | null>(null);
-  useEffect(() => {
-    const prev = lastProjected.current;
-    lastProjected.current = projected;
-    if (phase === 'play' && projected !== null && prev !== null && projected > prev) {
-      audio.rankUp();
-      setBanner({ name: RANKS[projected].name, key: ++fbKey.current });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projected]);
   // The final farm transformation follows the rank the percentile earns (and moves with it
   // while the rankings are provisional).
   const shownLevel = useRef(0);
@@ -503,15 +491,14 @@ export function App() {
           prompt={phase === 'play' || phase === 'ending' ? categories[season].prompt : ''}
           remaining={phase === 'play' ? remaining : phase === 'ending' ? 0 : SEASON_MS}
           engine={engine}
-          stats={stats}
           feedback={feedback}
-          banner={banner}
           reduced={reduced}
           onSubmit={onSubmit}
         />
       )}
       {card && phase === 'transition' && <SeasonCard {...card} />}
       {phase === 'ending' && <SeasonCard kicker="Summer ends" title="Harvest complete" key="end" />}
+      {phase === 'harvest' && <Ladder view={view} insetRef={insetRefs.left} />}
       {phase === 'harvest' && worldRef.current && (
         <Results
           refs={insetRefs}

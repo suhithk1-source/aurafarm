@@ -48,7 +48,6 @@ const state = (page) =>
     return {
       correct: e.correct,
       aura: e.aura,
-      rank: document.querySelector('.rank-name')?.textContent ?? '',
       level: window.__af.world.state.level,
       seasons: r?.seasons.length ?? 0,
       subs: e.submissions.length,
@@ -386,6 +385,8 @@ await test('stats: first farmer of the day', async (page) => {
   assert.doesNotMatch(t, /percentile\./i);
   assert.equal(await page.locator('.results-rank').innerText(), 'Rank pending');
   assert.equal(await page.locator('.cmp-bar').count(), 0, 'no chart with nothing to compare');
+  assert.equal(await page.locator('.ladder .rung-now').count(), 0, 'no rank on the ladder while pending');
+  assert.equal(await page.locator('.ladder-cap').innerText(), 'RANK PENDING');
   assert.equal(await af(page, () => window.__af.world.state.level), 0, 'no rank transformation while pending');
   assert.equal(await storedTotal(page), 1, 'result stored once');
 });
@@ -423,19 +424,29 @@ await test('stats: percentile counts half of the ties; bins by rank; farm transf
   assert.match(t, /\b7\s*Farmers so far/);
 });
 
-await test('stats: the rank so far shows while playing, against today’s finishers', async (page) => {
+await test('playing shows aura only; the rank ladder appears with the results', async (page) => {
   await seed(page, [0, 1, 1, 2, 2, 2, 3, 9, 9, 30]);
   await page.goto(MOCK);
   await page.waitForTimeout(800);
   await page.click('.btn-primary');
   await page.waitForFunction(() => document.querySelector('.hud-play'), null, { timeout: 10000 });
-  await page.waitForFunction(() => document.querySelector('.rank-name')?.textContent === 'Aura Bankruptcy', null, { timeout: 8000 });
   const s0 = await state(page);
   for (const a of s0.answers[0].slice(0, 4)) await submit(page, a);
-  // 4 correct: 7 of 10 lower → 70th → Aura Lord so far.
-  await page.waitForFunction(() => document.querySelector('.rank-name')?.textContent === 'Aura Lord', null, { timeout: 5000 });
-  assert.match(await page.locator('.ladder').getAttribute('aria-label'), /Rank so far 6 of 9: Aura Lord, against 10 farmers/);
+  await page.waitForFunction(() => window.__af.engine().correct === 4);
+  assert.equal(await page.locator('.aura-label').innerText(), 'Aura');
+  assert.match(await page.locator('.tb-aura').innerText(), /400\s*Aura/);
+  assert.equal(await page.locator('.ladder').count(), 0, 'no ladder while playing');
   assert.equal((await state(page)).level, 0, 'the farm transforms only at the end');
+  for (let k = 0; k < 4; k++) {
+    await expireSeason(page);
+    if (k < 3) await waitPlay(page, k + 2);
+  }
+  await page.waitForSelector('.results', { timeout: 6000 });
+  // 4 correct: 7 of 10 lower → 70th → Aura Lord.
+  await page.waitForFunction(() => /Aura Lord/.test(document.querySelector('.ladder .rung-now')?.innerText ?? ''), null, { timeout: 8000 });
+  assert.equal(await page.locator('.ladder .rung-past').count(), 5, 'the five ranks below are named');
+  assert.match(await page.locator('.ladder').getAttribute('aria-label'), /Rank 6 of 9: Aura Lord/);
+  assert.equal(await page.locator('.ladder-cap').innerText(), '3 ABOVE');
 });
 
 await test('stats: refresh and revisit never double-count; other days stay separate', async (page) => {
