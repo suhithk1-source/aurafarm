@@ -371,6 +371,8 @@ button { font: inherit; color: inherit; }
   animation: rung-in 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 .rung-past .rung-name { font-family: inherit; font-weight: 650; font-size: 12px; color: rgba(48, 75, 56, 0.62); animation: none; }
+/* Ranks above the player's: named, but greyed out. */
+.rung-next .rung-name, .rung-locked .rung-name { font-family: inherit; font-weight: 650; font-size: 12px; color: rgba(48, 75, 56, 0.3); animation: none; }
 @keyframes rung-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
 
 .answer-panel {
@@ -644,9 +646,10 @@ button { font: inherit; color: inherit; }
 .cmp-live.final i { background: var(--purple); animation: none; box-shadow: none; }
 .cmp-next { margin: -4px 0 10px; text-align: center; font-size: 12px; font-weight: 700; color: var(--purple); text-wrap: balance; }
 .cmp-axis-note { margin: 4px 0 0; text-align: center; font-size: 9.5px; font-weight: 600; color: var(--muted); }
-.cmp-chart { position: relative; height: 96px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; align-items: end; border-bottom: 1.5px solid rgba(48, 75, 56, 0.22); }
+.cmp-chart { position: relative; height: 96px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; align-items: end; border-bottom: 1.5px solid rgba(48, 75, 56, 0.22); padding-right: 30px; }
 .cmp-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(48, 75, 56, 0.12); pointer-events: none; }
-.cmp-grid em { position: absolute; right: 0; top: -13px; font-style: normal; font-size: 9px; font-weight: 700; color: rgba(107, 106, 92, 0.75); }
+/* Guide labels sit in their own gutter right of the bars, so the YOU label can never cover them. */
+.cmp-grid em { position: absolute; right: 0; top: -6px; width: 26px; text-align: right; font-style: normal; font-size: 9px; font-weight: 700; color: rgba(107, 106, 92, 0.75); }
 .cmp-col { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
 .cmp-bar {
   position: relative;
@@ -701,7 +704,7 @@ button { font: inherit; color: inherit; }
 .cmp-tip b { color: #f1d27a; }
 .cmp-tip.left { left: 0; transform: none; }
 .cmp-tip.right { left: auto; right: 0; transform: none; }
-.cmp-axis { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; margin-top: 5px; }
+.cmp-axis { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; margin-top: 5px; padding-right: 30px; }
 .cmp-axis span { text-align: center; font-size: 9px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
 .cmp-axis span.mine { color: var(--gold-deep); }
 .cmp-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 0; }

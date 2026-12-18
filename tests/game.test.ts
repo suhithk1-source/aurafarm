@@ -4,7 +4,7 @@ import { Matcher } from '../src/game/matcher';
 import { HarvestEngine } from '../src/game/engine';
 import { RANKS } from '../src/config';
 import { dayNumber, dayStartsAt, harvestForDay, msUntilNextDay } from '../src/game/daily';
-import { farmState, growthFor } from '../src/game/growth';
+import { farmState, growthFor, rankAura } from '../src/game/growth';
 import { normalize, compact, variants } from '../src/game/normalize';
 
 const cat = (id: string) => CATEGORY_BY_ID.get(id)!;
@@ -179,32 +179,28 @@ describe('ranks and growth', () => {
     expect(farmState(50).bonus + farmState(50).stars).toBeGreaterThan(farmState(40).bonus + farmState(40).stars);
     expect(farmState(0).orchard).toBe(0);
   });
-  it('keeps the rank set pieces for the final transformation', () => {
-    // However many answers, play alone never builds them: they come from the percentile.
+  it('builds the farm from correct answers only', () => {
+    // However many answers, play never raises the old rank set pieces.
     for (let n = 0; n <= 80; n++) {
-      expect(farmState(n), String(n)).toMatchObject({ level: 0, market: false, banners: false, obelisks: false, islets: false, orbs: false, crown: false, sigil: false, beam: 0 });
+      expect(farmState(n), String(n)).toMatchObject({ market: false, banners: false, obelisks: false, islets: false });
       expect(farmState(n).house).toBeLessThanOrEqual(2);
+      expect(farmState(n)).not.toHaveProperty('level');
     }
   });
-  it('applies each rank’s transformation on top of the answer growth', () => {
-    expect(farmState(0, 1).house).toBe(1);
-    expect(farmState(1, 2)).toMatchObject({ house: 2, path: true });
-    expect(farmState(1, 3)).toMatchObject({ windmill: true });
-    expect(farmState(1, 4).market).toBe(true);
-    expect(farmState(1, 5)).toMatchObject({ house: 3, banners: true, treeGold: 1, market: true });
-    expect(farmState(1, 6)).toMatchObject({ house: 4, obelisks: true });
-    expect(farmState(1, 7)).toMatchObject({ islets: true, orbs: true });
-    expect(farmState(1, 8)).toMatchObject({ house: 5, crown: true, sigil: true, beam: 1, treeGlow: 1, level: 8 });
-    // A low rank never takes away what the answers grew.
-    expect(farmState(30, 1)).toMatchObject({ house: 2, windmill: true, treeGold: 1 });
-    for (const n of [0, 7, 22, 45]) {
-      for (let lv = 0; lv <= 8; lv++) {
-        const a = farmState(n);
-        const b = farmState(n, lv);
-        expect([b.orchard, b.stars, b.bonus, b.barn], `${n}/${lv}`).toEqual([a.orchard, a.stars, a.bonus, a.barn]);
-        expect(b.house).toBeGreaterThanOrEqual(a.house);
+  it('gives each rank an aura that grows with the rank and never touches the farm', () => {
+    const a = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(rankAura);
+    expect(a.map((x) => x.level)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(a[0]).toMatchObject({ aura: 0, celestial: 0, beam: 0, crown: false, sigil: false, rim: false, lift: 0 });
+    for (let i = 1; i < a.length; i++) {
+      for (const k of ['aura', 'celestial', 'leafGold', 'foliageGold', 'grassGold', 'treeGlow', 'lift', 'beam'] as const) {
+        expect(a[i][k], `${i} ${k}`).toBeGreaterThanOrEqual(a[i - 1][k]);
       }
     }
+    expect(a[8]).toMatchObject({ celestial: 1, crown: true, sigil: true, beam: 1, treeGlow: 1 });
+    expect(rankAura(99).level).toBe(8);
+    expect(rankAura(-1).level).toBe(0);
+    // Only light, colour and atmosphere: no buildings, crops, trees or fields.
+    for (const x of a) for (const k of ['house', 'crops', 'orchard', 'barn', 'windmill', 'market', 'islets', 'pond', 'path']) expect(x).not.toHaveProperty(k);
   });
 });
 

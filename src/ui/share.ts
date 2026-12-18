@@ -23,8 +23,7 @@ export function comparisonLine(view?: RankView | null): string | null {
   const cmp = viewCmp(view);
   if (!cmp) return null;
   if (cmp.others === 0) return cmp.first ? 'First farmer to finish today’s harvest' : null;
-  const n = `${cmp.total.toLocaleString()} ${cmp.total === 1 ? 'farmer' : 'farmers'}`;
-  return `${ordinal(cmp.percentileLabel ?? 0)} percentile of ${n}${cmp.final ? '' : ' · provisional'}`;
+  return `${ordinal(cmp.percentileLabel ?? 0)} percentile`;
 }
 
 export function shareText(engine: HarvestEngine, day: number, view?: RankView | null) {

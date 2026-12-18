@@ -58,12 +58,12 @@ export function useSystemReducedMotion() {
 
 export const RANK_QUIPS: Record<number, string> = {
   0: 'The dirt remains undefeated.',
-  1: 'A humble shack and big dreams.',
-  2: 'An honest farm. Mom would be proud.',
+  1: 'A faint shimmer and big dreams.',
+  2: 'An honest glow. Mom would be proud.',
   3: 'The crops respect you now.',
-  4: 'Business is booming at the market stall.',
+  4: 'A warm golden aura settles over the farm.',
   5: 'Peasants speak your name in whispers.',
-  6: 'An agricultural empire. Taxes are paid in aura.',
+  6: 'Your farm rises on the clouds. Taxes are paid in aura.',
   7: 'The harvest has become scripture.',
   8: 'Farmed so hard the cosmos noticed.',
 };

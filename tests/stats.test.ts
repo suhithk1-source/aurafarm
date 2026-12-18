@@ -121,7 +121,7 @@ describe('percentile', () => {
     expect(line([], null, 19)).toBeNull();
     expect(line([32], 32, 32)).toMatch(/^First farmer/);
     expect(compare(snap([10, 19], 19), 19).first).toBe(false);
-    expect(line([10, 19], 19, 19)).toBe('100th percentile of 2 farmers · provisional');
+    expect(line([10, 19], 19, 19)).toBe('100th percentile');
   });
   it('two players: the higher score is The Chosen One, the lower Aura Peasant', () => {
     const hi = compare(snap([32, 10], 32), 32);
@@ -180,7 +180,7 @@ describe('percentile', () => {
     expect(compare(snap([1, 2], 2), 2, 1000, 999).final).toBe(false);
     expect(compare(snap([1, 2], 2), 2, 1000, 1000).final).toBe(true);
     expect(compare({ ...snap([1, 2], 2), final: true }, 2, Infinity).final).toBe(true);
-    expect(line([1, 2], 2, 2)).toMatch(/provisional$/);
+    expect(line([1, 2], 2, 2)).toBe('100th percentile');
   });
   it('ordinals', () => {
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 87, 100, 101, 111].map(ordinal)).toEqual(
@@ -231,11 +231,11 @@ describe('distribution', () => {
 
 describe('share text', () => {
   const engine = { rounds: [{ answers: [1, 2] }, { answers: [3] }, { answers: [] }, { answers: [4] }], aura: 400, correct: 4 } as never;
-  it('leads with the percentile rank and says when it is provisional', () => {
+  it('leads with the percentile rank, without sample size or provisional status', () => {
     const c = compare(snap([1, 2, 4], 4), 4);
     const t = shareText(engine, 15, rankView(ready(c), 4));
     expect(t).toContain('The Chosen One — 400 aura (4 correct)');
-    expect(t).toContain('🌾 100th percentile of 3 farmers · provisional');
+    expect(t.split('\n').pop()).toBe('🌾 100th percentile');
   });
   it('says the rank is pending for the first finisher', () => {
     const t = shareText(engine, 15, rankView(ready(compare(snap([4], 4), 4)), 4));

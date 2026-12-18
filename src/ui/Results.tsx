@@ -4,8 +4,7 @@ import type { HarvestEngine } from '../game/engine';
 import type { World } from '../scene/World';
 import type { InsetRefs } from '../App';
 import { hms, RANK_QUIPS, useCountdown } from './util';
-import { Compare, rankTitle, rankView, statusLine, type StatsState } from './Compare';
-import { ordinal } from '../stats/compute';
+import { Compare, rankTitle, rankView, type StatsState } from './Compare';
 import { renderShareImage, shareHarvest, shareText, type ShareOutcome } from './share';
 
 export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEngine; stats: StatsState; world: World; streak: number }) {
@@ -87,16 +86,7 @@ export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEn
           <span><b>{engine.aura.toLocaleString()}</b> aura</span>
           <span className="sep" aria-hidden="true">·</span>
           <span><b>{engine.correct}</b> correct</span>
-          {cmp && cmp.percentileLabel !== null && (
-            <>
-              <span className="sep" aria-hidden="true">·</span>
-              <span><b>{ordinal(cmp.percentileLabel)}</b> percentile</span>
-            </>
-          )}
         </div>
-        {cmp && cmp.others > 0 && (
-          <p className={`results-status${cmp.final ? ' final' : ''}`}>{statusLine(cmp)}</p>
-        )}
         <p className="results-quip">
           {view.kind === 'ranked'
             ? RANK_QUIPS[view.rank.level]

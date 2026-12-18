@@ -225,7 +225,7 @@ export function Hud(props: {
 
 /**
  * The rank ladder for the Harvest Complete screen: one box per rank, the player's final rank
- * in gold with the ranks below it named, and the next box filled by how close the score came
+ * in gold, every rank named (the ones above greyed out), and the next box filled by how close the score came
  * to it today. With no rank yet (pending or unavailable) every box stays empty.
  */
 export function Ladder({ view, insetRef }: { view: RankView; insetRef?: React.Ref<HTMLElement> }) {
@@ -253,11 +253,9 @@ export function Ladder({ view, insetRef }: { view: RankView; insetRef?: React.Re
               <i className="box">
                 {state === 'next' && <b className="box-fill" style={{ height: `${nextFill * 100}%` }} />}
               </i>
-              {(state === 'now' || state === 'past') && (
-                <span className="rung-name" key={r.level}>
-                  {r.name}
-                </span>
-              )}
+              <span className="rung-name" key={`${r.level}-${state === 'now'}`}>
+                {r.name}
+              </span>
             </li>
           );
         })}

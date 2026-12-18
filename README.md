@@ -158,16 +158,16 @@ Each bound is inclusive at the bottom (exactly the 25th is Aura Harvester). The 
 
 - **Percentile** = (other players with a lower score + half of the other players with the same score) ÷ other players × 100. You are never compared with yourself. Counting half of the ties means **identical scores always get the same percentile and the same rank**, and if everyone ties, everyone is at the 50th. It's worked out with whole numbers, so a boundary is never missed by rounding, and it's shown rounded down ("77th"), so the display never claims a rank early.
 - **Zero correct** is Aura Bankruptcy whatever anyone else scored. Anyone with at least one correct answer is ranked from Aura Peasant up.
-- **Pending.** With no one else to compare with (you're the first to finish), your competitive rank is "pending" and the farm gets no rank transformation yet.
-- **Provisional, then final.** Ranks update as more players finish: the results panel refreshes every 45 s, and a rank (and the farm with it) can move up or down. The results show the sample size ("Provisional · 23 farmers so far"). When the Daily Harvest closes at midnight New York time, the counts freeze and the panel switches to "Final ranking". A result that only reaches the server after closing (an offline retry) is ranked against the closed day but doesn't change anyone else's rank.
-- **While playing**, the top bar shows your aura only, with no rank: a rank needs the final total. It's revealed on the Harvest Complete screen, together with the rank ladder and the farm's final transformation.
+- **Pending.** With no one else to compare with (you're the first to finish), your competitive rank is "pending" and the farm gets no rank aura yet.
+- **Provisional, then final.** Ranks update as more players finish: the results panel refreshes every 45 s, and a rank (and its aura) can move up or down. When the Daily Harvest closes at midnight New York time, the counts freeze and the chart switches to "Final rankings". A result that only reaches the server after closing (an offline retry) is ranked against the closed day but doesn't change anyone else's rank.
+- **While playing**, the top bar shows your aura only, with no rank: a rank needs the final total. It's revealed on the Harvest Complete screen, together with the rank ladder and the rank's aura over the farm.
 
 The ladder, results panel, histogram and share card all read from the same `RANKS` table and the same comparison (`stats/compute.ts`).
 
 ## Look & feel
 
 - **Start**: there are no title cards. After the short camera descent, Fall starts straight away.
-- **Rank ladder** (left, on the Harvest Complete screen): a column of boxes, one per rank, showing your final rank. Every rank up to yours shows its name: the ones below are filled green, your rank glows gold, and the box above is filled by how close your score came to it today. Higher ranks stay as empty boxes with no names, and a small label says how many are left. While the rank is pending it says "Rank pending". On phones it shrinks to the boxes alone.
+- **Rank ladder** (left, on the Harvest Complete screen): a column of boxes, one per rank, showing your final rank. Every rank is named: the ones below are filled green, your rank glows gold, the box above is filled by how close your score came to it today, and the ranks above yours are greyed out. A small label says how many are left. While the rank is pending it says "Rank pending". On phones it shrinks to the boxes alone.
 - **Submit ring**: a countdown ring around the submit arrow mirrors the season timer and turns red for the last 5 seconds.
 - **Type**: display text (logo, prompts, timer, aura, rank names, the share card) uses **Fraunces** at weights 700–800, bundled through `@fontsource-variable/fraunces`, so it works offline. Body text uses Manrope.
 - **HUD**:
@@ -181,20 +181,22 @@ The ladder, results panel, histogram and share card all read from the same `RANK
 The farm uses Three.js with an orthographic camera, flat-shaded Lambert materials and instancing for crops, grass and flowers.
 
 - **Growth** (`growth.ts`): every correct answer adds or improves something while you play, from the first answer on: crop rows, orchard trees, grass, the pond, a shack (5) and a farmhouse with a path (10), a barn and granary, a windmill and golden fields (15–19), gold stages, glow and growth spurts for the Aura Tree, and new stars. Past 40, each answer keeps growing the Aura Tree and lighting stars. All changes ease in on springs and have a pop-in animation.
-- **Final transformation** (one per rank, building on each other): since ranks are relative, the rank set pieces aren't earned answer by answer. When the harvest ends and your percentile is known, `World.setRank` adds your rank's transformation on top of everything your answers grew (it never takes anything away), with a gold shockwave across the island, stronger at higher ranks. While rankings are provisional the farm follows your rank if it moves.
+- **Rank aura** (one per rank, building on each other): the farm's buildings, crops and trees come from correct answers only. The rank, which comes from your percentile once the harvest ends, changes only light, colour, atmosphere and celestial effects (`rankAura` in `growth.ts`, applied by `World.setRank`). It never adds or removes anything physical, so a small farm with a top rank stays small but glows like a temple, and a big farm with a low rank stays big but plain. The first reveal plays a short ascension: the island rises on a swell of light, a column of light flares and a gold ring sweeps outward, stronger at higher ranks. While rankings are provisional the aura follows your rank if it moves; the farm itself never changes.
 
-  | Rank | What appears |
+  | Rank | Aura |
   |---|---|
-  | Aura Peasant | at least a humble shack |
-  | Aura Apprentice | at least a farmhouse with a stone path |
-  | Aura Harvester | a windmill, and the first field turns to gold |
-  | Aura Merchant | a striped market stall and a merchant's cart |
-  | Aura Lord | the farmhouse becomes a stone keep with round towers, a gatehouse and flags; purple banners line the path; the Aura Tree turns fully gold |
-  | Aura Emperor | a marble palace with a gold dome, twin gold-capped obelisks, a gold rim round the island and a gilded path; the island lifts off |
-  | Aura Messiah | floating islets, a pillar of light onto the Aura Tree and gold orbs circling the island |
-  | The Chosen One | a celestial citadel with a central spire, a crown floating over the Aura Tree and a turning rune halo round the island |
+  | Aura Bankruptcy | none |
+  | Aura Peasant / Apprentice | a faint shimmer round the Aura Tree; the first gold in its leaves |
+  | Aura Harvester | a warmer glow; gold creeping into the Aura Tree and the orchard |
+  | Aura Merchant | a warm golden aura and rising motes |
+  | Aura Lord | a fully gold Aura Tree with an inner light, sunlit grass |
+  | Aura Emperor | a gold rim round the island, the island lifts onto clouds, a lavender sky |
+  | Aura Messiah | a twilight sky, a pillar of light onto the Aura Tree, gold orbs circling the island |
+  | The Chosen One | the night sky and its planet, a radiant crowned Aura Tree and a turning rune halo |
 
-- **Aura Tree**: its height and canopy follow saturating curves. Its leaves start turning gold at 14 answers and are fully gold at 25 (or at Aura Lord). From there they glow, and the full celestial glow with orbiting rings comes with The Chosen One.
+  The older rank set pieces in the scene (market stall, keep, palace, obelisks, banners, floating islets, citadel) are no longer raised by anything.
+
+- **Aura Tree**: its height and canopy follow saturating curves. Its leaves start turning gold at 14 answers and are fully gold at 25 (a rank's aura can tint them further). From there they glow, and the full celestial glow with orbiting rings comes with The Chosen One.
 - **Seasons** (`palette.ts`) are separate from rank. Each season has a palette for sky, light, grass, foliage and water, plus weights for snow caps, blossom, falling leaves, snowflakes, pollen and fireflies. A season change blends everything over about 1 s.
 - **Camera**: the opening descends from the sky. During play the view frames the farm around the HUD (insets come from the DOM). After the harvest you can drag to rotate and scroll or pinch to zoom.
 - **Performance**: device pixel ratio is capped and resolution adapts when frames run slow. The Quality setting (High-quality graphics) sets the pixel-ratio cap, shadows and particle counts. With Reduce motion on (system setting or in-game), the descent, camera drift and pop-in animations are shortened or skipped.
@@ -218,7 +220,7 @@ Audio starts only after the first user gesture and pauses while the tab is hidde
 
 ## Sharing
 
-**Share Harvest** renders a 1080×1350 card: the logo, harvest number, a snapshot of your farm, rank, aura, correct count, per-season counts and, when statistics are available, a mini histogram with "77th percentile of 23 farmers · provisional" (no "provisional" once the day has closed). It never shows categories or answers, so it can't spoil the puzzle. The image is rendered in the background as soon as results appear, and **the picture always travels with the result text**:
+**Share Harvest** renders a 1080×1350 card: the logo, harvest number, a snapshot of your farm, rank, aura, correct count, per-season counts and, when statistics are available, a mini histogram with "77th percentile". It never shows categories or answers, so it can't spoil the puzzle. The image is rendered in the background as soon as results appear, and **the picture always travels with the result text**:
 
 1. Where the Web Share API accepts files (most phones), the share sheet gets the image and the text together.
 2. Otherwise the image and the text go onto the clipboard as one item, so pasting into a chat drops in the picture with the summary. If the browser only takes images, the picture alone is copied.
@@ -226,17 +228,17 @@ Audio starts only after the first user gesture and pauses while the tab is hidde
 
 ## Daily comparison & statistics
 
-After the harvest, the results panel shows, in order: your rank, score and percentile, whether the ranking is provisional or final with the sample size, **"You finished in the Nth percentile."** with "Ranked against N completed harvests", how many more correct answers would reach the next rank today, a **Today's Harvest** histogram, then the season breakdown, review and Share.
+After the harvest, the results panel shows, in order: your rank and score, **"You finished in the Nth percentile."**, a **Today's Harvest** histogram (hovering a bar shows its rank, percentile range and share of today's farmers), then the season breakdown, review and Share.
 
 **Percentile and ranks.** See [Ranks](#ranks). `compare()` in `stats/compute.ts` works out, from the day's score counts, the player's percentile and rank, the rank of every other finisher (for the histogram), and the scores where the player's rank starts and the next one begins.
 
 **Histogram.** Nine bars, one per rank, built from `RANKS` in `config.ts`: 0 (zero correct), <10, 10–25, 25–50, 50–70, 70–85, 85–95, 95–99, 99+ (percentile bands). Each finisher counts in the bar of the rank their own percentile earns, so the player's YOU bar is always their rank. Heights are the share of today's completed harvests. Empty bars still show as a stub, and the shares are rounded with largest remainder so they add up to 100. Hover, focus or tap a bar to see its rank, percentile band, share, player count and the scores that landed there today ("12–15 correct today"). A second tap or a tap elsewhere closes it. The bars grow once on load (not with reduced motion).
 
-**Small samples.** With only the player: "You're the first farmer to finish today's harvest!" and "Your competitive rank is pending until other farmers finish", with no chart. With fewer than 10 harvests, the real percentile plus "Small samples move a lot." There is no minimum sample and nothing is ever filled in or estimated. The secondary row (Your harvest, Daily average, Farmers so far / Farmers ranked) and the rare-rank line ("Only 4% of today's farmers reached Aura Messiah", shown for Aura Messiah and The Chosen One with ≥10 harvests) come from the same numbers.
+**Small samples.** With only the player: "You're the first farmer to finish today's harvest!" and "Your competitive rank is pending until other farmers finish", with no chart. With fewer than 10 harvests, the real percentile. There is no minimum sample and nothing is ever filled in or estimated. The secondary row (Your harvest, Daily average, Farmers so far / Farmers ranked) and the rare-rank line ("Only 4% of today's farmers reached Aura Messiah", shown for Aura Messiah and The Chosen One with ≥10 harvests) come from the same numbers.
 
-**Live, then final.** Stats load when the results open (including on revisit and refresh), refresh every 45 s while the tab is visible, pause while it's hidden, refresh at once when it becomes visible again or the browser comes back online, and show "Live · provisional". Once the Daily Harvest has closed they show "Final rankings" and stop refreshing. If a refresh fails, the last real numbers stay on screen marked "Reconnecting…". With no numbers yet, the panel says "Gathering today's harvests…" and then, on failure, "Harvest statistics temporarily unavailable" and the rank reads "Rank unavailable" (zero correct is still Aura Bankruptcy). Stats belong to the Daily Harvest the player played (`d<day>`), so they never roll into tomorrow's while the panel is open, and each day is counted separately.
+**Live, then final.** Stats load when the results open (including on revisit and refresh), refresh every 45 s while the tab is visible, pause while it's hidden, refresh at once when it becomes visible again or the browser comes back online, and show "Live". Once the Daily Harvest has closed they show "Final rankings" and stop refreshing. If a refresh fails, the last real numbers stay on screen marked "Reconnecting…". With no numbers yet, the panel says "Gathering today's harvests…" and then, on failure, "Harvest statistics temporarily unavailable" and the rank reads "Rank unavailable" (zero correct is still Aura Bankruptcy). Stats belong to the Daily Harvest the player played (`d<day>`), so they never roll into tomorrow's while the panel is open, and each day is counted separately.
 
-**Share.** The text leads with the rank ("Aura Lord — 900 aura (9 correct)", or "Rank pending") and gains "🌾 77th percentile of 23 farmers · provisional" (or "First farmer to finish today's harvest"). The card adds a mini histogram (shape only, no numbers) with the same line. The image is re-rendered in the background whenever the numbers change, so Share always uses the latest. Categories and answers are never included.
+**Share.** The text leads with the rank ("Aura Lord — 900 aura (9 correct)", or "Rank pending") and gains "🌾 77th percentile" (or "First farmer to finish today's harvest"). The card adds a mini histogram (shape only, no numbers) with the same line. The image is re-rendered in the background whenever the numbers change, so Share always uses the latest. Categories and answers are never included.
 
 ### What is stored
 
