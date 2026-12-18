@@ -1,4 +1,3 @@
-import { rankFor } from '../config';
 import type { HarvestEngine } from '../game/engine';
 import type { DailyRecord } from '../game/storage';
 import { ArtifactDbBackend, ReadOnlyError, type ArtifactDb, type ArtifactUser } from './artifactDb';
@@ -56,7 +55,6 @@ export function resultFromRecord(rec: DailyRecord, engine: HarvestEngine): Harve
     harvestKey: rec.harvestId,
     correct: engine.correct,
     aura: engine.aura,
-    rank: rankFor(engine.correct).name,
     seasons,
     completedAt: rec.finishedAt ?? Date.now(),
     scoringVersion: SCORING_VERSION,
@@ -115,7 +113,8 @@ export function sentState(harvestId: string): SentState | undefined {
  * Queue a finished game for submission (kept in localStorage, so it survives being
  * offline or closing the tab) and try to send it now. Safe to call more than once.
  */
-export function queueResult(r: HarvestResult) {
+export function queueResult(result: HarvestResult) {
+  const r = upgradeResult(result);
   if (validateResult(r)) return;
   if (sentState(r.harvestId)) return;
   const q = read<HarvestResult[]>(QUEUE_KEY, []).filter((x) => x.harvestId !== r.harvestId);
@@ -134,8 +133,9 @@ const resent = new Set<string>();
 export function resendIfMissing(harvestId: string): boolean {
   const state = sentState(harvestId);
   if ((state !== 'stored' && state !== 'exists') || resent.has(harvestId)) return false;
-  const r = read<Record<string, HarvestResult>>(LAST_KEY, {})[harvestId];
-  if (!r) return false;
+  const last = read<Record<string, HarvestResult>>(LAST_KEY, {})[harvestId];
+  if (!last) return false;
+  const r = upgradeResult(last);
   resent.add(harvestId);
   const sent = read<Record<string, SentState>>(SENT_KEY, {});
   delete sent[harvestId];
@@ -146,12 +146,27 @@ export function resendIfMissing(harvestId: string): boolean {
 
 let flushing: Promise<void> | null = null;
 
+/**
+ * A result queued under the old fixed-threshold rules (version 2, which carried a rank) is the
+ * same game: drop the rank and send it under the current rules rather than lose it.
+ */
+export function upgradeResult(r: HarvestResult): HarvestResult {
+  const old = r as HarvestResult & { rank?: unknown };
+  if (old && typeof old === 'object' && old.scoringVersion === 2) {
+    const { rank: _rank, ...rest } = old;
+    void _rank;
+    return { ...rest, scoringVersion: SCORING_VERSION };
+  }
+  return r;
+}
+
 /** Send every queued result. Failures stay queued for the next attempt. */
 export function flushQueue(): Promise<void> {
   flushing ??= (async () => {
     const backend = await statsBackend();
     if (!backend) return;
-    for (const r of read<HarvestResult[]>(QUEUE_KEY, [])) {
+    for (const queued of read<HarvestResult[]>(QUEUE_KEY, [])) {
+      const r = upgradeResult(queued);
       let state: SentState | null = null;
       if (validateResult(r)) state = 'rejected';
       else {

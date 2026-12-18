@@ -116,6 +116,8 @@ export class World {
 
   // Farm
   state: FarmState = farmState(0);
+  /** The rank whose transformation the farm shows: 0 while playing, the final rank afterwards. */
+  private rankLevel = 0;
   private island = new THREE.Group();
   private islandTop!: THREE.Mesh;
   private underside!: THREE.Mesh;
@@ -1319,9 +1321,19 @@ export class World {
 
   /* ───────────────────────────── public API ───────────────────────────── */
 
-  /** Grow (or rewind) the farm to n correct answers. */
+  /**
+   * Show the transformation for a rank level on top of the answer growth (the final, percentile
+   * rank; 0 for none). A higher rank sends a gold shockwave across the island.
+   */
+  setRank(level: number, animate = true) {
+    if (level === this.rankLevel) return;
+    this.rankLevel = level;
+    this.setFarm(this.state.n, animate);
+  }
+
+  /** Grow (or rewind) the farm to n correct answers, under the current rank. */
   setFarm(n: number, animate = true) {
-    const s = farmState(n);
+    const s = farmState(n, this.rankLevel);
     const prev = this.state;
     this.state = s;
     const on = (key: string, v: boolean, delay = 0) => {
@@ -1414,6 +1426,7 @@ export class World {
   /** Opening descent: from the prosperous showcase down to barren soil. */
   startDescent(onDone: () => void) {
     this.mode = 'descent';
+    this.rankLevel = 0;
     if (this.reduced) {
       this.setFarm(0, false);
       this.viewH.snap();
@@ -1874,7 +1887,7 @@ export class World {
 
   /** The island radius for n answers: the baseline, widened so every part that is up fits with a margin. */
   radiusFor(n: number) {
-    const keys = activeParts(farmState(n));
+    const keys = activeParts(farmState(n, this.rankLevel));
     let need = 0;
     for (const k of keys) need = Math.max(need, ((this.reach.get(k) ?? 0) + EDGE_MARGIN) / this.inscribed);
     return Math.max(islandRadius(n), need);

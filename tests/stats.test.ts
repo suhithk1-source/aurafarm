@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AURA_PER_ANSWER, RANKS, rankFor } from '../src/config';
-import { compare, displayPercentile, rankBins, wholePercents } from '../src/stats/compute';
+import { compare, ordinal, rankBins, wholePercents } from '../src/stats/compute';
+import { rankView, type StatsState } from '../src/ui/Compare';
 import { validateResult } from '../src/stats/validate';
-import { comparisonLine } from '../src/ui/share';
+import { comparisonLine, shareText } from '../src/ui/share';
 import { MemoryBackend } from '../src/stats/memory';
 import { ArtifactDbBackend, ReadOnlyError, type ArtifactDb } from '../src/stats/artifactDb';
 import { RejectedError, SupabaseBackend, type SupabaseLike } from '../src/stats/supabase';
@@ -14,13 +15,16 @@ const snap = (scores: number[], mine: number | null = null): StatsSnapshot => {
   for (const s of scores) scoreCounts[s] = (scoreCounts[s] ?? 0) + 1;
   return { harvestId: 'd15', scoreCounts, mine, updatedAt: 1 };
 };
+const ready = (c: ReturnType<typeof compare>): StatsState => ({ status: 'ready', cmp: c, stale: false });
+const line = (scores: number[], mine: number | null, me: number) => comparisonLine(rankView(ready(compare(snap(scores, mine), me)), me));
+const name = (level: number | null) => (level === null ? null : RANKS[level].name);
 let n = 0;
 const result = (seasons: [number, number, number, number], over: Partial<HarvestResult> = {}): HarvestResult => {
   const correct = seasons.reduce((a, b) => a + b, 0);
   return {
     resultId: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     harvestId: 'd15', day: 15, harvestKey: 't15',
-    correct, aura: correct * AURA_PER_ANSWER, rank: rankFor(correct).name,
+    correct, aura: correct * AURA_PER_ANSWER,
     seasons, completedAt: Date.now(), scoringVersion: SCORING_VERSION,
     ...over,
   };
@@ -39,12 +43,44 @@ beforeEach(() => {
 });
 
 /* ───────── compute ───────── */
+describe('percentile ranks', () => {
+  it('has nine ranks with the published percentile bounds', () => {
+    expect(RANKS.map((r) => r.name)).toEqual([
+      'Aura Bankruptcy', 'Aura Peasant', 'Aura Apprentice', 'Aura Harvester', 'Aura Merchant',
+      'Aura Lord', 'Aura Emperor', 'Aura Messiah', 'The Chosen One',
+    ]);
+    expect(RANKS.map((r) => r.minPercentile)).toEqual([null, 0, 10, 25, 50, 70, 85, 95, 99]);
+  });
+  it('places each boundary exactly (lower bound inclusive)', () => {
+    // 100 others, no ties: the percentile is the number of players below.
+    const at: [number, string][] = [
+      [0, 'Aura Peasant'], [9, 'Aura Peasant'], [10, 'Aura Apprentice'], [24, 'Aura Apprentice'],
+      [25, 'Aura Harvester'], [49, 'Aura Harvester'], [50, 'Aura Merchant'], [69, 'Aura Merchant'],
+      [70, 'Aura Lord'], [84, 'Aura Lord'], [85, 'Aura Emperor'], [94, 'Aura Emperor'],
+      [95, 'Aura Messiah'], [98, 'Aura Messiah'], [99, 'The Chosen One'], [100, 'The Chosen One'],
+    ];
+    for (const [below, n] of at) expect(rankFor(10, below, 0, 100)?.name, String(below)).toBe(n);
+  });
+  it('counts half of the ties, so a tie can cross a boundary only by a full half', () => {
+    expect(rankFor(10, 9, 1, 100)?.name).toBe('Aura Peasant'); // 9.5
+    expect(rankFor(10, 9, 2, 100)?.name).toBe('Aura Apprentice'); // 10
+  });
+  it('zero correct is Aura Bankruptcy whatever anyone else did', () => {
+    expect(rankFor(0, 0, 0, 0)?.name).toBe('Aura Bankruptcy');
+    expect(rankFor(0, 0, 99, 99)?.name).toBe('Aura Bankruptcy');
+  });
+  it('is pending with no one else to compare with', () => {
+    expect(rankFor(12, 0, 0, 0)).toBeNull();
+  });
+});
+
 describe('histogram bins', () => {
-  it('come from the RANKS table: nine bins, five answers each, 40+ last', () => {
+  it('come from the RANKS table: one bin per percentile band', () => {
     const bins = rankBins();
     expect(bins.length).toBe(RANKS.length);
-    expect(bins.map((b) => b.label)).toEqual(['0–4', '5–9', '10–14', '15–19', '20–24', '25–29', '30–34', '35–39', '40+']);
-    expect(bins[7].range).toBe('35–39 correct answers');
+    expect(bins.map((b) => b.label)).toEqual(['0', '<10', '10–25', '25–50', '50–70', '70–85', '85–95', '95–99', '99+']);
+    expect(bins[0].range).toBe('Zero correct answers');
+    expect(bins[7].range).toBe('95th–99th percentile');
     expect(bins[8].name).toBe('The Chosen One');
   });
   it('whole percentages always add up to 100', () => {
@@ -55,74 +91,110 @@ describe('histogram bins', () => {
       if (c.some(Boolean)) expect(wholePercents(c).reduce((a, b) => a + b, 0)).toBe(100);
     }
   });
+  it('a hundred different scores fill the bands by their widths', () => {
+    const scores = Array.from({ length: 100 }, (_, i) => i);
+    const c = compare(snap(scores, 30), 30);
+    expect(c.bins.map((b) => b.count)).toEqual([1, 9, 15, 25, 20, 15, 10, 4, 1]);
+    expect(c.bins[2].scores).toEqual([10, 24]);
+    expect(c.bins[8].scores).toEqual([99, 99]);
+    expect(c.bins.reduce((a, b) => a + b.pct, 0)).toBe(100);
+  });
 });
 
 describe('percentile', () => {
-  it('only the player: no percentile, total 1', () => {
+  it('only the player: rank pending, no percentile, total 1', () => {
     const c = compare(snap([32], 32), 32);
-    expect(c.total).toBe(1);
-    expect(c.others).toBe(0);
-    expect(c.percentile).toBeNull();
-    expect(c.percentileLabel).toBeNull();
-    expect(c.bins[6].count).toBe(1);
+    expect([c.total, c.others, c.percentile, c.percentileLabel, c.level, c.pending]).toEqual([1, 0, null, null, null, true]);
+    expect(c.bins.every((b) => b.count === 0)).toBe(true);
+    expect(rankView(ready(c), 32).kind).toBe('pending');
+  });
+  it('only the player with zero correct: Aura Bankruptcy, not pending', () => {
+    const c = compare(snap([0], 0), 0);
+    expect([c.level, c.pending]).toEqual([0, false]);
+    expect(rankView(ready(c), 0)).toMatchObject({ kind: 'ranked', rank: { name: 'Aura Bankruptcy' } });
   });
   it('is "first" only when the store holds the player\'s result and no one else\'s', () => {
     expect(compare(snap([32], 32), 32).first).toBe(true);
     // Not stored (offline, rejected, reset): added locally, but never claimed as first.
     const local = compare(snap([]), 19);
     expect([local.total, local.others, local.first, local.counted]).toEqual([1, 0, false, false]);
-    expect(comparisonLine(local)).toBeNull();
-    expect(comparisonLine(compare(snap([32], 32), 32))).toMatch(/^First farmer/);
+    expect(line([], null, 19)).toBeNull();
+    expect(line([32], 32, 32)).toMatch(/^First farmer/);
     expect(compare(snap([10, 19], 19), 19).first).toBe(false);
-    expect(comparisonLine(compare(snap([10, 19], 19), 19))).toMatch(/^Outgrew 100%/);
+    expect(line([10, 19], 19, 19)).toBe('100th percentile of 2 farmers · provisional');
   });
-  it('two players', () => {
-    expect(compare(snap([32, 10], 32), 32).percentileLabel).toBe(100);
-    expect(compare(snap([10, 32], 10), 10).percentileLabel).toBe(0);
+  it('two players: the higher score is The Chosen One, the lower Aura Peasant', () => {
+    const hi = compare(snap([32, 10], 32), 32);
+    const lo = compare(snap([10, 32], 10), 10);
+    expect([hi.percentileLabel, name(hi.level)]).toEqual([100, 'The Chosen One']);
+    expect([lo.percentileLabel, name(lo.level)]).toEqual([0, 'Aura Peasant']);
   });
-  it('excludes the player and does not count ties as outgrown', () => {
-    // others: 0, 10, 32, 45 → strictly lower 2 of 4
+  it('excludes the player and counts half of the ties', () => {
+    // others: 0, 10, 32, 45 → 2 lower + ½ of 1 tie, out of 4 → 62.5
     const c = compare(snap([0, 10, 32, 32, 45], 32), 32);
     expect([c.below, c.equal, c.above, c.others]).toEqual([2, 1, 1, 4]);
-    expect(c.percentile).toBe(50);
+    expect(c.percentile).toBe(62.5);
+    expect(c.percentileLabel).toBe(62);
+    expect(name(c.level)).toBe('Aura Merchant');
   });
-  it('everyone tied → 0%', () => {
+  it('identical scores always share a percentile and a rank', () => {
+    const scores = [0, 0, 3, 5, 5, 5, 8, 8, 12, 12, 12, 12, 19, 25, 25, 40];
+    for (const s of new Set(scores)) {
+      const cs = scores.map((x, i) => (x === s ? compare(snap(scores.filter((_, j) => j !== i).concat(s), s), s) : null)).filter(Boolean);
+      expect(new Set(cs.map((c) => c!.percentile)).size, String(s)).toBe(1);
+      // …and that rank is the histogram bin the score falls in.
+      const c = cs[0]!;
+      const bin = c.bins.find((b) => b.scores && b.scores[0] <= s && s <= b.scores[1]);
+      expect(bin?.level, String(s)).toBe(c.level);
+    }
+  });
+  it('everyone tied → 50th percentile, Aura Merchant', () => {
     const c = compare(snap([20, 20, 20, 20], 20), 20);
-    expect(c.percentileLabel).toBe(0);
+    expect(c.percentileLabel).toBe(50);
+    expect(name(c.level)).toBe('Aura Merchant');
     expect(c.bins[4].pct).toBe(100);
   });
   it('all zero scores', () => {
     const c = compare(snap([0, 0, 0], 0), 0);
-    expect(c.percentileLabel).toBe(0);
+    expect(c.level).toBe(0);
     expect(c.mean).toBe(0);
     expect(c.bins[0].count).toBe(3);
   });
-  it('never rounds up to 100 unless every other player is below', () => {
+  it('rounds down for display, so a rank boundary never shows early', () => {
     const scores = [...Array(999).fill(1), 50, 50];
-    const c = compare(snap(scores, 50), 50); // beat 999 of 1000
-    expect(c.percentile).toBeCloseTo(99.9);
+    const c = compare(snap(scores, 50), 50); // 999 lower + ½ tie of 1000
+    expect(c.percentile).toBeCloseTo(99.95);
     expect(c.percentileLabel).toBe(99);
-    expect(displayPercentile(1, 1000)).toBe(1); // 0.1% shows as 1, not 0
-    expect(displayPercentile(0, 1000)).toBe(0);
-    expect(displayPercentile(1000, 1000)).toBe(100);
+    expect(name(c.level)).toBe('The Chosen One');
+    const d = compare(snap([...Array(10).fill(0), 5, 9], 9), 9);
+    expect(d.percentileLabel).toBe(100);
   });
-  it('rounds to whole numbers', () => {
-    expect(displayPercentile(1, 3)).toBe(33);
-    expect(displayPercentile(2, 3)).toBe(67);
+  it('says what the next rank needs today', () => {
+    const scores = Array.from({ length: 100 }, (_, i) => i);
+    const c = compare(snap(scores, 30), 30);
+    expect(name(c.level)).toBe('Aura Harvester');
+    expect([c.levelFrom, c.nextAt]).toEqual([25, 50]);
+    expect(compare(snap(scores, 99), 99).nextAt).toBeNull();
+  });
+  it('is provisional until the harvest closes, then final', () => {
+    expect(compare(snap([1, 2], 2), 2, 1000, 999).final).toBe(false);
+    expect(compare(snap([1, 2], 2), 2, 1000, 1000).final).toBe(true);
+    expect(compare({ ...snap([1, 2], 2), final: true }, 2, Infinity).final).toBe(true);
+    expect(line([1, 2], 2, 2)).toMatch(/provisional$/);
+  });
+  it('ordinals', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 87, 100, 101, 111].map(ordinal)).toEqual(
+      ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '87th', '100th', '101st', '111th'],
+    );
   });
 });
 
 describe('distribution', () => {
-  it('scores over 40 stay in The Chosen One bin', () => {
-    const c = compare(snap([40, 41, 77], 77), 77);
-    expect(c.bins[8].count).toBe(3);
-    expect(c.myLevel).toBe(8);
-  });
   it('keeps empty bins at zero and every bin present', () => {
     const c = compare(snap([3, 38], 3), 3);
     expect(c.bins.length).toBe(9);
-    expect(c.bins.map((b) => b.count)).toEqual([1, 0, 0, 0, 0, 0, 0, 1, 0]);
-    expect(c.bins.map((b) => b.pct)).toEqual([50, 0, 0, 0, 0, 0, 0, 50, 0]);
+    expect(c.bins.map((b) => b.count)).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 1]);
+    expect(c.bins.map((b) => b.pct)).toEqual([0, 50, 0, 0, 0, 0, 0, 0, 50]);
   });
   it('uneven distributions add up', () => {
     const scores = [0, 1, 2, 5, 6, 7, 7, 11, 12, 18, 22, 22, 23, 26, 31, 36, 40, 52];
@@ -131,7 +203,8 @@ describe('distribution', () => {
     expect(c.bins.reduce((a, b) => a + b.count, 0)).toBe(scores.length);
     expect(c.bins.reduce((a, b) => a + b.pct, 0)).toBe(100);
     expect(c.mean).toBeCloseTo(scores.reduce((a, b) => a + b, 0) / scores.length);
-    expect(c.myLevel).toBe(4);
+    // 10 lower + ½ of 1 tie, out of 17 → 61.8
+    expect(name(c.level)).toBe('Aura Merchant');
   });
   it("adds the player locally when the store doesn't have them yet", () => {
     const c = compare(snap([10, 20]), 30);
@@ -142,12 +215,35 @@ describe('distribution', () => {
   it('counts the player once at their local score if the stored one differs', () => {
     const c = compare(snap([10, 20, 25], 25), 30);
     expect(c.total).toBe(3);
-    expect(c.bins[5].count).toBe(0);
-    expect(c.bins[6].count).toBe(1);
+    expect(c.bins.reduce((a, b) => a + b.count, 0)).toBe(3);
+    expect(name(c.level)).toBe('The Chosen One');
   });
   it('ignores junk in the snapshot', () => {
     const c = compare({ harvestId: 'd1', scoreCounts: { [-3]: 2, 5: -1, 7: 2.9 } as Record<number, number>, mine: null, updatedAt: 0 }, 1);
     expect(c.total).toBe(3);
+  });
+  it('a rank view says loading, unavailable, pending or ranked', () => {
+    expect(rankView({ status: 'loading' }, 5).kind).toBe('loading');
+    expect(rankView({ status: 'error' }, 5).kind).toBe('unavailable');
+    expect(rankView({ status: 'error' }, 0)).toMatchObject({ kind: 'ranked', rank: { level: 0 } });
+  });
+});
+
+describe('share text', () => {
+  const engine = { rounds: [{ answers: [1, 2] }, { answers: [3] }, { answers: [] }, { answers: [4] }], aura: 400, correct: 4 } as never;
+  it('leads with the percentile rank and says when it is provisional', () => {
+    const c = compare(snap([1, 2, 4], 4), 4);
+    const t = shareText(engine, 15, rankView(ready(c), 4));
+    expect(t).toContain('The Chosen One — 400 aura (4 correct)');
+    expect(t).toContain('🌾 100th percentile of 3 farmers · provisional');
+  });
+  it('says the rank is pending for the first finisher', () => {
+    const t = shareText(engine, 15, rankView(ready(compare(snap([4], 4), 4)), 4));
+    expect(t).toContain('Rank pending — 400 aura');
+    expect(t).toContain('First farmer to finish');
+  });
+  it('drops the rank while it is unknown', () => {
+    expect(shareText(engine, 15, rankView({ status: 'error' }, 4)).split('\n')[1]).toBe('400 aura (4 correct)');
   });
 });
 
@@ -155,9 +251,9 @@ describe('distribution', () => {
 describe('result validation', () => {
   it('accepts a correct result', () => expect(validateResult(result([8, 7, 6, 11]))).toBeNull());
   it('rejects negative scores', () => expect(validateResult(result([-1, 0, 0, 0]))).toMatch(/negative/));
-  it('rejects seasons that do not add up', () => expect(validateResult(result([1, 1, 1, 1], { correct: 5, aura: 500, rank: rankFor(5).name }))).toMatch(/add up/));
+  it('rejects seasons that do not add up', () => expect(validateResult(result([1, 1, 1, 1], { correct: 5, aura: 500 }))).toMatch(/add up/));
   it('rejects aura that breaks the scoring rules', () => expect(validateResult(result([1, 1, 1, 1], { aura: 9999 }))).toMatch(/aura/));
-  it('rejects a rank that does not match', () => expect(validateResult(result([1, 1, 1, 1], { rank: 'The Chosen One' }))).toMatch(/rank/));
+  it('carries no rank: it depends on everyone else', () => expect(Object.keys(result([1, 1, 1, 1]))).not.toContain('rank'));
   it('rejects bad harvest ids', () => {
     expect(validateResult(result([1, 1, 1, 1], { harvestId: 'd16' }))).toMatch(/harvest id/);
     expect(validateResult(result([1, 1, 1, 1], { harvestKey: 'drop table' }))).toMatch(/key/);
@@ -222,14 +318,16 @@ function fakeDb(canWrite = true) {
 const user = (id: string | null) => ({ id: async () => id });
 
 describe('artifact db backend', () => {
+  /** Day 15 has long closed in real time: these tests play it as if it were still open. */
+  const stillOpen = () => Infinity;
   it('stores one entry per viewer, retries are no-ops', async () => {
     const { db, docs } = fakeDb();
-    const a = new ArtifactDbBackend(db, user('u1'));
+    const a = new ArtifactDbBackend(db, user('u1'), stillOpen);
     expect(await a.submit(result([5, 5, 5, 5]))).toBe('stored');
     expect(await a.submit(result([5, 5, 5, 5]))).toBe('exists');
     expect(await a.submit(result([9, 9, 9, 9]))).toBe('exists');
     expect(Object.keys((docs.get('stats/d15')!.entries as object))).toHaveLength(1);
-    const b = new ArtifactDbBackend(db, user('u2'));
+    const b = new ArtifactDbBackend(db, user('u2'), stillOpen);
     expect(await b.submit(result([1, 0, 0, 0]))).toBe('stored');
     const s = await a.fetch('d15');
     expect(s.scoreCounts).toEqual({ 20: 1, 1: 1 });
@@ -237,21 +335,35 @@ describe('artifact db backend', () => {
   });
   it('shared document holds result ids and scores only', async () => {
     const { db, docs } = fakeDb();
-    await new ArtifactDbBackend(db, user('secret-user')).submit(result([1, 2, 3, 4]));
+    await new ArtifactDbBackend(db, user('secret-user'), stillOpen).submit(result([1, 2, 3, 4]));
     expect(JSON.stringify(docs.get('stats/d15'))).not.toContain('secret-user');
   });
   it('finishes a half-done submission with the same result id', async () => {
     const { db, docs } = fakeDb();
     const r = result([2, 2, 2, 2]);
     docs.set('data/users/u1/d15', { ...r, counted: false });
-    expect(await new ArtifactDbBackend(db, user('u1')).submit({ ...r, resultId: 'different-id-123' })).toBe('stored');
+    expect(await new ArtifactDbBackend(db, user('u1'), stillOpen).submit({ ...r, resultId: 'different-id-123' })).toBe('stored');
     expect(Object.keys(docs.get('stats/d15')!.entries as object)).toEqual([r.resultId]);
   });
   it('waits for another writer’s lease', async () => {
     const { db, docs, leases } = fakeDb();
     leases.set('stats/d15', { holder: 'other', until: Date.now() + 300 });
-    expect(await new ArtifactDbBackend(db, user('u1')).submit(result([1, 1, 1, 1]))).toBe('stored');
+    expect(await new ArtifactDbBackend(db, user('u1'), stillOpen).submit(result([1, 1, 1, 1]))).toBe('stored');
     expect(docs.get('stats/d15')).toBeTruthy();
+  });
+  it('freezes the day at closing: a late result is ranked against it but not added', async () => {
+    const { db, docs } = fakeDb();
+    const open = (u: string) => new ArtifactDbBackend(db, user(u), () => Infinity);
+    const closed = (u: string) => new ArtifactDbBackend(db, user(u), () => 0);
+    await open('u1').submit(result([5, 0, 0, 0]));
+    await open('u2').submit(result([9, 0, 0, 0]));
+    expect(await closed('u3').submit(result([7, 0, 0, 0]))).toBe('stored');
+    expect(Object.keys(docs.get('stats/d15')!.late as object)).toHaveLength(1);
+    const late = await closed('u3').fetch('d15');
+    expect([late.scoreCounts, late.mine, late.final]).toEqual([{ 5: 1, 9: 1, 7: 1 }, 7, true]);
+    const early = await closed('u1').fetch('d15');
+    expect([early.scoreCounts, early.mine, early.final]).toEqual([{ 5: 1, 9: 1 }, 5, true]);
+    expect((await open('u1').fetch('d15')).final).toBe(false);
   });
   it('read-only viewers can fetch but not submit', async () => {
     const { db } = fakeDb(false);
@@ -285,6 +397,10 @@ describe('supabase backend', () => {
     expect(await b.submit(result([3, 3, 3, 3]))).toBe('stored');
     expect(await b.fetch('d15')).toEqual({ harvestId: 'd15', scoreCounts: { 12: 3, 40: 1 }, mine: 12, updatedAt: 5 });
     expect(calls).toEqual(['signIn', 'submit_harvest', 'harvest_stats']);
+  });
+  it('passes on whether the rankings are final', async () => {
+    const { c } = client(() => ({ score_counts: { '3': 1 }, mine: 3, final: true, updated_at: 5 }));
+    expect((await new SupabaseBackend(c).fetch('d15')).final).toBe(true);
   });
   it('reuses an existing session', async () => {
     const { c, calls } = client(() => ({ status: 'exists' }), { user: {} });
@@ -332,6 +448,17 @@ describe('submission queue', () => {
     await client.flushQueue();
     expect(mock.submits).toBe(0);
     expect(client.pendingResults()).toHaveLength(0);
+  });
+  it('sends a result queued under the old fixed-rank rules under the current ones', async () => {
+    const client = await import('../src/stats/client');
+    client.resetStatsClient();
+    const mock = (await client.statsBackend()) as MemoryBackend;
+    const old = { ...result([2, 2, 2, 2]), rank: 'Aura Bankruptcy', scoringVersion: 2 };
+    localStorage.setItem('aurafarm:v2:stats-queue', JSON.stringify([old]));
+    await client.flushQueue();
+    expect(client.sentState('d15')).toBe('stored');
+    expect((await mock.fetch('d15')).scoreCounts).toEqual({ 8: 1 });
+    expect(client.upgradeResult(old as HarvestResult)).not.toHaveProperty('rank');
   });
   it('keeps one anonymous player id per browser', async () => {
     const client = await import('../src/stats/client');

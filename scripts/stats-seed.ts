@@ -4,7 +4,7 @@
 // Re-run whenever scoring rules, questions or the schedule change (it upserts).
 import { ENABLED, questionCategory } from '../src/bank';
 import { BANK_START_DAY } from '../src/bank/schedule';
-import { AURA_PER_ANSWER, ANSWERS_PER_RANK, RANKS } from '../src/config';
+import { AURA_PER_ANSWER, RANKS } from '../src/config';
 import { dayStartsAt, harvestCategories, harvestForDay } from '../src/game/daily';
 import { SCORING_VERSION } from '../src/stats/types';
 
@@ -15,8 +15,9 @@ const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const iso = (ms: number) => q(new Date(ms).toISOString());
 
 const out: string[] = ['begin;'];
+// Ranks are percentiles among the day's finishers (worked out from harvest_stats), so there are no thresholds to load.
 out.push(
-  `insert into public.scoring_config (version, aura_per_answer, answers_per_rank, rank_names) values (${SCORING_VERSION}, ${AURA_PER_ANSWER}, ${ANSWERS_PER_RANK}, array[${RANKS.map((r) => q(r.name)).join(', ')}])`,
+  `insert into public.scoring_config (version, aura_per_answer, answers_per_rank, rank_names) values (${SCORING_VERSION}, ${AURA_PER_ANSWER}, null, array[${RANKS.map((r) => q(r.name)).join(', ')}])`,
   `  on conflict (version) do update set aura_per_answer = excluded.aura_per_answer, answers_per_rank = excluded.answers_per_rank, rank_names = excluded.rank_names;`,
 );
 const rows: string[] = [];

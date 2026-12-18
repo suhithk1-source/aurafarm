@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import {
-  COMPLETE_HOLD_MS, DESCENT_MS, SEASON_MS, SEASONS, TRANSITION_MS, TRANSITION_MS_REDUCED,
+  COMPLETE_HOLD_MS, DESCENT_MS, RANKS, SEASON_MS, SEASONS, TRANSITION_MS, TRANSITION_MS_REDUCED,
 } from './config';
 import { dayNumber, harvestCategories, harvestForDay } from './game/daily';
 import { HarvestEngine, type Judgements, type SubmitResult } from './game/engine';
@@ -15,6 +15,7 @@ import { Results } from './ui/Results';
 import { HowTo } from './ui/HowTo';
 import { Corner } from './ui/Corner';
 import { SeasonCard } from './ui/SeasonCard';
+import { rankView, useHarvestStats } from './ui/Compare';
 import { useSystemReducedMotion, useVisualViewport } from './ui/util';
 
 export type Phase = 'landing' | 'descent' | 'play' | 'transition' | 'ending' | 'harvest';
@@ -81,7 +82,7 @@ export function App() {
 
   const writeHistory = () => {
     const e = engineRef.current;
-    store.saveHistoryEntry({ day, correct: e.correct, aura: e.aura, rank: e.rank.name });
+    store.saveHistoryEntry({ day, correct: e.correct, aura: e.aura });
   };
 
   /* ───────── answer checking (open questions) ───────── */
@@ -97,10 +98,6 @@ export function App() {
     if (r.type === 'correct') {
       worldRef.current?.setFarm(engine.correct);
       audio.correct(engine.rounds[s].answers.length);
-      if (r.rankUp) {
-        audio.rankUp();
-        setBanner({ name: r.rank.name, key });
-      }
       if (here) setFeedback({ tone: 'good', text: '+100 aura', sub: r.answer.name, key });
     } else if (here && r.type === 'incorrect') {
       setFeedback({ tone: 'bad', text: 'Not quite', sub: r.name || undefined, key });
@@ -373,10 +370,6 @@ export function App() {
         case 'correct':
           worldRef.current?.setFarm(engine.correct);
           audio.correct(engine.rounds[k].answers.length);
-          if (r.rankUp) {
-            audio.rankUp();
-            setBanner({ name: r.rank.name, key });
-          }
           if (r.complete) {
             setFeedback({ tone: 'good', text: 'Category complete!', sub: 'Every answer found', key });
             later(() => endSeason('complete'), COMPLETE_HOLD_MS);
@@ -458,8 +451,36 @@ export function App() {
   const playing = phase === 'play' || phase === 'transition' || phase === 'ending';
   const seasonName = SEASONS[season];
 
+  /* ───────── ranks: the percentile among today's finishers ───────── */
+  // While playing, the running total is compared with everyone who has already finished (a
+  // projection: it only firms up when the game ends); after the harvest, the final total is.
+  const stats = useHarvestStats(day, engine.correct, playing || phase === 'harvest', phase === 'harvest');
+  const projected = playing && stats.status === 'ready' ? stats.cmp.level : null;
+  const view = rankView(stats, engine.correct);
+  const farmLevel = phase === 'harvest' && view.kind === 'ranked' ? view.rank.level : 0;
+  const lastProjected = useRef<number | null>(null);
+  useEffect(() => {
+    const prev = lastProjected.current;
+    lastProjected.current = projected;
+    if (phase === 'play' && projected !== null && prev !== null && projected > prev) {
+      audio.rankUp();
+      setBanner({ name: RANKS[projected].name, key: ++fbKey.current });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projected]);
+  // The final farm transformation follows the rank the percentile earns (and moves with it
+  // while the rankings are provisional).
+  const shownLevel = useRef(0);
+  useEffect(() => {
+    const world = worldRef.current;
+    if (phase !== 'harvest' || !world) return;
+    if (farmLevel > shownLevel.current && farmLevel > 0) audio.rankUp();
+    shownLevel.current = farmLevel;
+    world.setRank(farmLevel);
+  }, [phase, farmLevel]);
+
   return (
-    <div ref={appRef} className={`app phase-${phase} season-${seasonName}${reduced ? ' reduced' : ''} rank-${engine.rank.level}`}>
+    <div ref={appRef} className={`app phase-${phase} season-${seasonName}${reduced ? ' reduced' : ''} rank-${farmLevel}`}>
       <div ref={sceneRef} className="scene" onPointerDown={() => audio.unlock()} />
       {phase === 'harvest' && worldRef.current && <InspectLayer world={worldRef.current} />}
       {(phase === 'landing' || phase === 'descent') && (
@@ -482,6 +503,7 @@ export function App() {
           prompt={phase === 'play' || phase === 'ending' ? categories[season].prompt : ''}
           remaining={phase === 'play' ? remaining : phase === 'ending' ? 0 : SEASON_MS}
           engine={engine}
+          stats={stats}
           feedback={feedback}
           banner={banner}
           reduced={reduced}
@@ -495,6 +517,7 @@ export function App() {
           refs={insetRefs}
           day={day}
           engine={engine}
+          stats={stats}
           world={worldRef.current}
           streak={streak(history, day)}
         />

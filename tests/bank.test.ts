@@ -301,9 +301,10 @@ describe('validator', () => {
 });
 
 describe('scoring is unchanged', () => {
-  it('keeps rank thresholds every five answers', () => {
-    expect(RANKS.map((r) => r.minCorrect)).toEqual([0, 5, 10, 15, 20, 25, 30, 35, 40]);
-    expect(rankFor(40).name).toBe('The Chosen One');
+  it('ranks by percentile among the day’s finishers, not by fixed thresholds', () => {
+    expect(RANKS.map((r) => r.minPercentile)).toEqual([null, 0, 10, 25, 50, 70, 85, 95, 99]);
+    expect(rankFor(40, 0, 0, 10)?.name).toBe('Aura Peasant');
+    expect(rankFor(3, 10, 0, 10)?.name).toBe('The Chosen One');
   });
 
   it('scores 100 aura per accepted answer, including checked ones', () => {

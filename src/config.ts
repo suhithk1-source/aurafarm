@@ -25,39 +25,56 @@ export const AURA_PER_ANSWER = 100;
 export interface Rank {
   level: number;
   name: string;
-  minCorrect: number;
+  /**
+   * Lowest percentile (0–100) that earns this rank, compared with everyone else who finished
+   * the same Daily Harvest. null for Aura Bankruptcy, which means zero correct answers.
+   */
+  minPercentile: number | null;
+  /** Compact label for charts, e.g. "10–25". */
+  short: string;
+  /** Long form, e.g. "10th–25th percentile". */
+  range: string;
 }
 
-/** Correct answers (across all four seasons) needed for each new rank. */
-export const ANSWERS_PER_RANK = 5;
+/**
+ * Ranks are relative: a player's total correct answers (all four seasons, no weighting) is
+ * placed among everyone who completed the same Daily Harvest. Each entry is the lower bound;
+ * a rank runs up to the next one's bound.
+ */
+export const RANKS: Rank[] = (
+  [
+    ['Aura Bankruptcy', null, '0', 'Zero correct answers'],
+    ['Aura Peasant', 0, '<10', 'Below the 10th percentile'],
+    ['Aura Apprentice', 10, '10–25', '10th–25th percentile'],
+    ['Aura Harvester', 25, '25–50', '25th–50th percentile'],
+    ['Aura Merchant', 50, '50–70', '50th–70th percentile'],
+    ['Aura Lord', 70, '70–85', '70th–85th percentile'],
+    ['Aura Emperor', 85, '85–95', '85th–95th percentile'],
+    ['Aura Messiah', 95, '95–99', '95th–99th percentile'],
+    ['The Chosen One', 99, '99+', '99th percentile and above'],
+  ] as const
+).map(([name, minPercentile, short, range], level) => ({ level, name, minPercentile, short, range }));
 
-/** A new rank every five correct answers. The Chosen One at 40+. */
-export const RANKS: Rank[] = [
-  'Aura Bankruptcy',
-  'Aura Peasant',
-  'Aura Apprentice',
-  'Aura Harvester',
-  'Aura Merchant',
-  'Aura Lord',
-  'Aura Emperor',
-  'Aura Messiah',
-  'The Chosen One',
-].map((name, level) => ({ level, name, minCorrect: level * ANSWERS_PER_RANK }));
-
-/** Correct answers needed to reach the top rank (40). */
-export const TOP_RANK_AT = RANKS[RANKS.length - 1].minCorrect;
-
-export function rankFor(correct: number): Rank {
-  let r = RANKS[0];
-  for (const x of RANKS) if (correct >= x.minCorrect) r = x;
+/**
+ * The rank for a total score, given how it compares with the other finishers of the same
+ * Daily Harvest: `below` scored strictly less, `equal` scored the same (the player excluded),
+ * out of `others`. The percentile counts half of the ties, so identical scores always share a
+ * percentile and a rank. Integer arithmetic only, so a boundary is never missed by rounding.
+ * Returns null when a score above zero has no one to be compared with (rank pending).
+ */
+export function rankFor(correct: number, below: number, equal: number, others: number): Rank | null {
+  if (correct <= 0) return RANKS[0];
+  if (others <= 0) return null;
+  // percentile = 100 × (below + equal / 2) / others  ≥  min   ⇔   100 × (2·below + equal) ≥ 2 · min · others
+  const lhs = 100 * (2 * below + equal);
+  let r = RANKS[1];
+  for (const x of RANKS) if (x.minPercentile !== null && lhs >= 2 * x.minPercentile * others) r = x;
   return r;
 }
 
-/** 0..1 progress toward the next rank. */
-export function rankProgress(correct: number): number {
-  const r = rankFor(correct);
-  const next = RANKS[r.level + 1];
-  return next ? (correct - r.minCorrect) / (next.minCorrect - r.minCorrect) : 1;
+/** The percentile (0–100, unrounded) that rankFor uses, or null without others. */
+export function percentileOf(below: number, equal: number, others: number): number | null {
+  return others > 0 ? (100 * (below + equal / 2)) / others : null;
 }
 
 /** Conservative fuzzy-matching thresholds (ported from v1, unchanged). */

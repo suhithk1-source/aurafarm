@@ -14,10 +14,8 @@ create or replace function pg_temp.result(p_id text, p_seasons int[], p_day int 
     'resultId', p_id, 'harvestId', 'd' || p_day, 'day', p_day, 'harvestKey', 't' || p_day,
     'correct', p_seasons[1] + p_seasons[2] + p_seasons[3] + p_seasons[4],
     'aura', 100 * (p_seasons[1] + p_seasons[2] + p_seasons[3] + p_seasons[4]),
-    'rank', (array['Aura Bankruptcy','Aura Peasant','Aura Apprentice','Aura Harvester','Aura Merchant','Aura Lord','Aura Emperor','Aura Messiah','The Chosen One'])
-            [least((p_seasons[1] + p_seasons[2] + p_seasons[3] + p_seasons[4]) / 5, 8) + 1],
     'seasons', to_jsonb(p_seasons), 'completedAt', (extract(epoch from now()) * 1000)::bigint - 1000,
-    'scoringVersion', 2) || p_extra
+    'scoringVersion', 3) || p_extra
 $$;
 create or replace function pg_temp.expect(p_name text, p_got jsonb, p_key text, p_want text) returns void language plpgsql as $$
 begin
@@ -51,12 +49,16 @@ select pg_temp.expect('p5 zero stored', public.submit_harvest(pg_temp.result('10
 
 select pg_temp.as_player('00000000-0000-4000-8000-000000000001');
 select pg_temp.expect('total 5', public.harvest_stats('d15'), 'total', '5');
--- Others: 10, 32, 45, 0 → below 2, equal 1, above 1 → 50%.
+-- Others: 10, 32, 45, 0 → below 2, equal 1, above 1 → (2 + 1/2) / 4 = 62.5%.
 select pg_temp.expect('below excludes self', public.harvest_stats('d15'), 'below', '2');
-select pg_temp.expect('tie not outgrown', public.harvest_stats('d15'), 'equal', '1');
+select pg_temp.expect('tie counted', public.harvest_stats('d15'), 'equal', '1');
 select pg_temp.expect('above', public.harvest_stats('d15'), 'above', '1');
-select pg_temp.expect('percentile', public.harvest_stats('d15'), 'percentile', '50.00');
-select pg_temp.expect('rank bins (45 in Chosen One, empty bins zero)', public.harvest_stats('d15'), 'rank_counts', '[1, 0, 1, 0, 0, 0, 2, 0, 1]');
+select pg_temp.expect('percentile counts half the ties', public.harvest_stats('d15'), 'percentile', '62.50');
+select pg_temp.expect('no fixed rank bins', public.harvest_stats('d15'), 'rank_counts', null);
+select pg_temp.expect('open harvest is provisional', public.harvest_stats('d15'), 'final', 'false');
+select pg_temp.as_player('00000000-0000-4000-8000-000000000003');
+select pg_temp.expect('a tie shares the percentile', public.harvest_stats('d15'), 'percentile', '62.50');
+select pg_temp.as_player('00000000-0000-4000-8000-000000000001');
 select pg_temp.expect('score counts', public.harvest_stats('d15'), 'score_counts', '{"0": 1, "10": 1, "32": 2, "45": 1}');
 select pg_temp.expect('mean', public.harvest_stats('d15'), 'mean', '23.8');
 
@@ -70,7 +72,7 @@ select pg_temp.as_player('00000000-0000-4000-8000-000000000010');
 select pg_temp.expect('negative season', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[-1,0,0,0])), 'status', 'rejected');
 select pg_temp.expect('seasons must add up', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"correct": 5}')), 'error', 'seasons do not add up');
 select pg_temp.expect('aura must match', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"aura": 9999}')), 'error', 'aura does not match scoring');
-select pg_temp.expect('rank must match', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"rank": "The Chosen One"}')), 'error', 'rank does not match score');
+select pg_temp.expect('old fixed-rank version refused', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 15, '{"scoringVersion": 2, "rank": "Aura Bankruptcy"}')), 'error', 'unknown scoring version');
 select pg_temp.expect('season above answer count', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[999,0,0,0])), 'error', 'season score out of range');
 select pg_temp.expect('unknown day', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 9999)), 'error', 'unknown daily harvest');
 select pg_temp.expect('future day', public.submit_harvest(pg_temp.result('20000000-0000-4000-8000-000000000001', array[1,1,1,1], 30, '{"harvestKey": "q30"}')), 'error', 'daily harvest not open');
@@ -91,7 +93,10 @@ select pg_temp.as_player('00000000-0000-4000-8000-000000000013');
 select pg_temp.expect('yesterday, finished today: refused', public.submit_harvest(pg_temp.result('30000000-0000-4000-8000-000000000009', array[1,1,1,1], 14)), 'error', 'completion time outside the harvest');
 select pg_temp.as_player('00000000-0000-4000-8000-000000000011');
 select pg_temp.expect('yesterday, finished yesterday, submitted late (offline retry)', public.submit_harvest(pg_temp.result('30000000-0000-4000-8000-000000000001', array[1,1,1,1], 14, jsonb_build_object('completedAt', (extract(epoch from now() - interval '13 hours') * 1000)::bigint))), 'status', 'stored');
-select pg_temp.expect('d14 separate', public.harvest_stats('d14'), 'total', '1');
+select pg_temp.expect('late result ranked against the closed day', public.harvest_stats('d14'), 'total', '1');
+select pg_temp.expect('closed harvest is final', public.harvest_stats('d14'), 'final', 'true');
+select pg_temp.as_player('00000000-0000-4000-8000-000000000001');
+select pg_temp.expect('late result not added to the final counts', public.harvest_stats('d14'), 'total', '0');
 select pg_temp.expect('d15 unchanged', public.harvest_stats('d15'), 'total', '5');
 do $$ begin perform public.harvest_stats('x; drop table harvest_results'); raise exception 'FAIL bad id accepted'; exception when sqlstate '22023' then raise notice 'ok  bad harvest id refused'; end $$;
 

@@ -612,6 +612,9 @@ button { font: inherit; color: inherit; }
 .results-stats { text-align: center; margin-top: 4px; font-size: 15px; color: var(--muted); font-weight: 600; }
 .results-stats b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
 .results-stats .sep { margin: 0 8px; color: var(--gold-deep); }
+.results-rank.muted { color: var(--muted); }
+.results-status { margin: 4px 0 0; text-align: center; font-size: 11.5px; font-weight: 700; letter-spacing: 0.02em; color: var(--gold-deep); }
+.results-status.final { color: #4f7d3f; }
 .results-quip { text-align: center; font-style: italic; color: var(--muted); font-size: 14px; margin: 8px 0 16px; }
 .season-breakdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
 .sb { display: flex; flex-direction: column; align-items: center; padding: 8px 4px 6px; border-radius: 12px; background: rgba(255, 255, 255, 0.55); border-top: 3px solid; }
@@ -656,6 +659,9 @@ button { font: inherit; color: inherit; }
    live 3D canvas every frame, which flickers on some Mac GPUs. */
 .cmp-live i { width: 6px; height: 6px; border-radius: 50%; background: #6f9a5a; box-shadow: 0 0 0 2px rgba(111, 154, 90, 0.18); }
 .cmp-live.stale i { background: var(--gold-deep); animation: none; }
+.cmp-live.final i { background: var(--purple); animation: none; box-shadow: none; }
+.cmp-next { margin: -4px 0 10px; text-align: center; font-size: 12px; font-weight: 700; color: var(--purple); text-wrap: balance; }
+.cmp-axis-note { margin: 4px 0 0; text-align: center; font-size: 9.5px; font-weight: 600; color: var(--muted); }
 .cmp-chart { position: relative; height: 96px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; align-items: end; border-bottom: 1.5px solid rgba(48, 75, 56, 0.22); }
 .cmp-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed rgba(48, 75, 56, 0.12); pointer-events: none; }
 .cmp-grid em { position: absolute; right: 0; top: -13px; font-style: normal; font-size: 9px; font-weight: 700; color: rgba(107, 106, 92, 0.75); }
@@ -775,6 +781,11 @@ button { font: inherit; color: inherit; }
 .ex-label { font-size: 11px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .ex-prompt { font-weight: 800; color: var(--forest); }
 .ex-answers { font-weight: 600; color: var(--forest-2); font-size: 14px; }
+.howto-ranks { width: 100%; margin: 12px 0 0; border-collapse: collapse; font-size: 13px; line-height: 1.3; }
+.howto-ranks th, .howto-ranks td { padding: 3px 0; border-bottom: 1px solid rgba(166, 184, 138, 0.22); }
+.howto-ranks th { text-align: left; font-weight: 700; color: var(--purple); }
+.howto-ranks td { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.howto-ranks tr:last-child th, .howto-ranks tr:last-child td { border-bottom: 0; }
 .howto-small { font-size: 13.5px; color: var(--muted); line-height: 1.5; margin: 0 0 16px; }
 .modal .btn-primary { align-self: center; }
 
@@ -847,7 +858,8 @@ button { font: inherit; color: inherit; }
   }
   .results.collapsed { max-height: 250px; overflow: hidden; }
   .results.collapsed .review, .results.collapsed .results-quip, .results.collapsed .season-breakdown, .results.collapsed .results-hint, .results.collapsed .results-next,
-  .results.collapsed .cmp-card, .results.collapsed .cmp-row, .results.collapsed .cmp-rare, .results.collapsed .cmp-note, .results.collapsed .cmp-sub { display: none; }
+  .results.collapsed .cmp-card, .results.collapsed .cmp-row, .results.collapsed .cmp-rare, .results.collapsed .cmp-note, .results.collapsed .cmp-sub,
+  .results.collapsed .cmp-next, .results.collapsed .results-status { display: none; }
   .results.collapsed .compare { margin-bottom: 10px; }
   .cmp-headline { font-size: 18px; }
   .sheet-handle { display: flex; justify-content: center; border: 0; background: none; padding: 4px 0 8px; cursor: pointer; }
