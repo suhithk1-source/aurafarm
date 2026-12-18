@@ -3,7 +3,7 @@ import { RANKS, SEASONS, SEASON_LABEL, SEASON_MS } from '../config';
 import type { HarvestEngine, SubmitResult } from '../game/engine';
 import type { InsetRefs, Phase } from '../App';
 import { audio } from '../audio/audio';
-import type { StatsState } from './Compare';
+import type { RankView } from './Compare';
 
 export interface Feedback {
   tone: 'good' | 'bad' | 'warn' | 'wait';
@@ -62,10 +62,7 @@ export function Hud(props: {
   prompt: string;
   remaining: number;
   engine: HarvestEngine;
-  /** Today's statistics, for the projected rank. */
-  stats: StatsState;
   feedback: Feedback | null;
-  banner: { name: string; key: number } | null;
   reduced: boolean;
   onSubmit: (raw: string) => SubmitResult | null;
 }) {
@@ -73,7 +70,6 @@ export function Hud(props: {
   const [value, setValue] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const histRef = useRef<HTMLDivElement>(null);
-  const [showBanner, setShowBanner] = useState(false);
   const [plus, setPlus] = useState(0);
   const live = phase === 'play';
 
@@ -82,13 +78,6 @@ export function Hud(props: {
     if (phase === 'transition') setValue('');
     if (phase === 'ending') input.current?.blur();
   }, [phase, season]);
-
-  useEffect(() => {
-    if (!props.banner) return;
-    setShowBanner(true);
-    const id = setTimeout(() => setShowBanner(false), 1800);
-    return () => clearTimeout(id);
-  }, [props.banner]);
 
   const answers = engine.rounds[season]?.answers ?? [];
   useEffect(() => {
@@ -107,15 +96,6 @@ export function Hud(props: {
   };
 
   const urgent = live && props.remaining <= 5000;
-  // The rank so far: this running total's percentile among everyone who has already finished
-  // today. It can only firm up as you answer; the final rank is set when the harvest ends.
-  const cmp = props.stats.status === 'ready' ? props.stats.cmp : null;
-  const level = cmp?.level ?? null;
-  const top = RANKS.length - 1;
-  const above = level === null ? RANKS.length : top - level;
-  const nextFill =
-    level === null || cmp?.nextAt == null ? 0 : Math.max(0, Math.min(1, (engine.correct - cmp.levelFrom) / Math.max(1, cmp.nextAt - cmp.levelFrom)));
-  const rankName = level !== null ? RANKS[level].name : props.stats.status === 'loading' ? '' : 'Unranked';
   const fb = props.feedback;
   const checking = [...engine.pending.values()].filter((p) => p.season === season).length;
 
@@ -158,51 +138,14 @@ export function Hud(props: {
         <div className="hud-pill tb-aura">
           <span className="tb-aura-text">
             <span className="aura-num" key={plus}>{engine.aura.toLocaleString()}</span>
-            <span className="rank-name">{rankName}</span>
+            <span className="aura-label">Aura</span>
           </span>
           <span className="aura-orb" aria-hidden="true" />
-          <span className="sr-only">aura</span>
           {plus > 0 && !props.reduced && (
             <span className="plus" key={`p${plus}`} aria-hidden="true">+100</span>
           )}
         </div>
       </header>
-
-      <nav
-        className="ladder"
-        ref={props.refs.left}
-        aria-label={
-          level === null || !cmp
-            ? 'Rank: worked out from your percentile among today’s farmers once others have finished.'
-            : `Rank so far ${level + 1} of ${RANKS.length}: ${RANKS[level].name}, against ${cmp.others.toLocaleString()} ${cmp.others === 1 ? 'farmer' : 'farmers'} who finished today. ${above ? `${above} more above.` : 'Top rank.'}`
-        }
-      >
-        <span className="ladder-cap" aria-hidden="true">{level === null ? 'Ranked vs. today' : above ? `${above} above` : 'Summit'}</span>
-        <ol aria-hidden="true">
-          {[...RANKS].reverse().map((r) => {
-            const state = level === null ? 'locked' : r.level === level ? 'now' : r.level < level ? 'past' : r.level === level + 1 ? 'next' : 'locked';
-            return (
-              <li key={r.level} className={`rung rung-${state}${r.level === top ? ' rung-top' : ''}`}>
-                <i className="box">
-                  {state === 'next' && <b className="box-fill" style={{ height: `${nextFill * 100}%` }} />}
-                </i>
-                {(state === 'now' || state === 'past') && (
-                  <span className="rung-name" key={r.level}>
-                    {r.name}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      {showBanner && props.banner && (
-        <div className="rank-banner" key={props.banner.key} role="status">
-          <span className="rb-kicker">Rank so far</span>
-          <span className="rb-name">{props.banner.name}</span>
-        </div>
-      )}
 
       <section className={`answer-panel ap-${SEASONS[season]}`} ref={props.refs.bottom}>
         <div id="af-feedback" className="feedback" aria-live="polite">
@@ -277,5 +220,48 @@ export function Hud(props: {
         </div>
       </section>
     </div>
+  );
+}
+
+/**
+ * The rank ladder for the Harvest Complete screen: one box per rank, the player's final rank
+ * in gold with the ranks below it named, and the next box filled by how close the score came
+ * to it today. With no rank yet (pending or unavailable) every box stays empty.
+ */
+export function Ladder({ view, insetRef }: { view: RankView; insetRef?: React.Ref<HTMLElement> }) {
+  const cmp = view.kind === 'ranked' || view.kind === 'pending' ? view.cmp : null;
+  const level = view.kind === 'ranked' ? view.rank.level : null;
+  const top = RANKS.length - 1;
+  const above = level === null ? RANKS.length : top - level;
+  const nextFill =
+    level === null || !cmp || cmp.nextAt === null
+      ? 0
+      : Math.max(0, Math.min(1, (cmp.myScore - cmp.levelFrom) / Math.max(1, cmp.nextAt - cmp.levelFrom)));
+  const cap = level === null ? (view.kind === 'pending' ? 'Rank pending' : 'Rank') : above ? `${above} above` : 'Summit';
+  return (
+    <nav
+      className="ladder"
+      ref={insetRef}
+      aria-label={level === null ? 'Rank not known yet.' : `Rank ${level + 1} of ${RANKS.length}: ${RANKS[level].name}. ${above ? `${above} more above.` : 'Top rank.'}`}
+    >
+      <span className="ladder-cap" aria-hidden="true">{cap}</span>
+      <ol aria-hidden="true">
+        {[...RANKS].reverse().map((r) => {
+          const state = level === null ? 'locked' : r.level === level ? 'now' : r.level < level ? 'past' : r.level === level + 1 ? 'next' : 'locked';
+          return (
+            <li key={r.level} className={`rung rung-${state}${r.level === top ? ' rung-top' : ''}`}>
+              <i className="box">
+                {state === 'next' && <b className="box-fill" style={{ height: `${nextFill * 100}%` }} />}
+              </i>
+              {(state === 'now' || state === 'past') && (
+                <span className="rung-name" key={r.level}>
+                  {r.name}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }

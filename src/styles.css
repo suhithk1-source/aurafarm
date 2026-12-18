@@ -295,7 +295,7 @@ button { font: inherit; color: inherit; }
 .timer-ring.urgent { animation: ring-pulse 1s ease-in-out infinite; }
 .tb-aura-text { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .aura-num { font-family: var(--display); font-weight: 800; font-variation-settings: 'SOFT' 100; font-size: 21px; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums lining-nums; animation: bump 0.35s ease; }
-.rank-name { font-size: 12px; font-weight: 700; color: var(--purple); white-space: nowrap; }
+.aura-label { font-size: 12px; font-weight: 700; color: var(--purple); white-space: nowrap; }
 .aura-orb {
   width: 34px;
   height: 34px;
@@ -372,24 +372,6 @@ button { font: inherit; color: inherit; }
 }
 .rung-past .rung-name { font-family: inherit; font-weight: 650; font-size: 12px; color: rgba(48, 75, 56, 0.62); animation: none; }
 @keyframes rung-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
-.rank-banner {
-  position: absolute;
-  top: calc(var(--safe-top) + 104px);
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 6px 26px 10px;
-  border-radius: 16px;
-  background: rgba(250, 246, 236, 0.92);
-  box-shadow: 0 8px 26px rgba(120, 101, 151, 0.22);
-  border: 1px solid rgba(212, 180, 106, 0.6);
-  animation: banner 1.8s ease both;
-  pointer-events: none;
-}
-.rb-kicker { font-size: 11px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold-deep); }
-.rb-name { white-space: nowrap; font-family: var(--display); font-weight: 800; font-variation-settings: 'SOFT' 100; font-size: 30px; line-height: 1.15; letter-spacing: -0.01em; color: var(--forest); }
 
 .answer-panel {
   position: absolute;
@@ -839,11 +821,9 @@ button { font: inherit; color: inherit; }
   .timer { font-size: 24px; }
   .aura-num { font-size: 17px; }
   .aura-orb { width: 26px; height: 26px; }
-  .rank-name { font-size: 11px; }
+  .aura-label { font-size: 11px; }
   .corner.compact { top: calc(var(--safe-top) + 80px); right: 10px; flex-direction: column; gap: 6px; }
   .corner.compact .icon-btn { width: 34px; height: 34px; }
-  .rank-banner { top: calc(var(--safe-top) + 80px); }
-  .rb-name { font-size: 24px; }
   .answer-panel { padding: 12px 10px 10px; bottom: calc(var(--safe-bottom) + 8px); border-radius: 22px; }
   .prompt { margin-bottom: 10px; }
   .results {
@@ -894,7 +874,7 @@ button { font: inherit; color: inherit; }
   .tb-aura { padding: 0 12px; min-width: 0; }
   .tb-aura .aura-orb { display: none; }
   .tb-aura-text { min-width: 0; }
-  .rank-name { font-size: 10px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .aura-label { font-size: 10px; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .tb-season { padding-right: 10px; }
   .step { width: 8px; }
 }
