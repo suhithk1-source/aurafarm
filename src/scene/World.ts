@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Season } from '../config';
-import { farmState, type FarmObjectId, type FarmState } from '../game/growth';
+import { farmState, rankAura, type FarmObjectId, type FarmState, type RankAura } from '../game/growth';
 import { INK, PALETTES, copyPalette, lerpPalette, type Palette } from './palette';
 import {
   G, canopy, createMaterials, gableRoof, mesh, place, radialTexture, seeded, type Materials,
@@ -115,9 +115,17 @@ export class World {
   season: Season = 'fall';
 
   // Farm
+  /** The physical farm: built by correct answers only. */
   state: FarmState = farmState(0);
-  /** The rank whose transformation the farm shows: 0 while playing, the final rank afterwards. */
-  private rankLevel = 0;
+  /**
+   * The rank's aura (light, colour, atmosphere, celestial effects): none while playing, the
+   * final percentile rank afterwards. It never changes what stands on the farm.
+   */
+  aura: RankAura = rankAura(0);
+  /** Ascension animation when the rank is first revealed. */
+  private ascendT = -1;
+  private ascendPower = 0;
+  private ascendEnv = 0;
   private island = new THREE.Group();
   private islandTop!: THREE.Mesh;
   private underside!: THREE.Mesh;
@@ -1110,11 +1118,12 @@ export class World {
     this.rim.scale.set(R * 1.002, R * 1.002, Math.max(0.001, rim) * 3);
     // Beam.
     const beam = clamp01(this.beamAmt.v);
-    this.beam.visible = beam > 0.01;
-    const bw = C * (0.22 + beam * 0.26);
+    const flare = this.ascendEnv * this.ascendPower;
+    this.beam.visible = beam > 0.01 || flare > 0.01;
+    const bw = C * (0.22 + Math.max(beam, flare * 0.8) * 0.26);
     this.beam.position.y = H + C * 0.4;
     this.beam.scale.set(bw, 26, bw);
-    this.beam.material.opacity = beam * (0.17 + Math.sin(t * 1.3) * 0.03 * calm);
+    this.beam.material.opacity = Math.max(beam * (0.17 + Math.sin(t * 1.3) * 0.03 * calm), flare * 0.22);
     // Orbs.
     const orb = clamp01(this.orbAmt.v);
     this.orbs.visible = orb > 0.01;
@@ -1138,7 +1147,8 @@ export class World {
     this.sigil.rotation.z += dt * 0.08 * calm;
     this.sigil.material.opacity = sg * (0.55 + Math.sin(t * 0.9) * 0.08 * calm);
     // Shockwave.
-    if (this.shockT >= 0) {
+    if (this.shockT >= 0 && t < this.shockT) this.shock.visible = false;
+    else if (this.shockT >= 0) {
       const p = (t - this.shockT) / (this.reduced ? 0.6 : 1.25);
       if (p >= 1) {
         this.shockT = -1;
@@ -1326,14 +1336,58 @@ export class World {
    * rank; 0 for none). A higher rank sends a gold shockwave across the island.
    */
   setRank(level: number, animate = true) {
-    if (level === this.rankLevel) return;
-    this.rankLevel = level;
-    this.setFarm(this.state.n, animate);
+    const prev = this.aura;
+    const next = rankAura(level);
+    if (next.level === prev.level) return;
+    this.aura = next;
+    this.applyAura();
+    if (!animate) {
+      this.snapAura();
+      return;
+    }
+    if (prev.level === 0 && next.level > 0) this.ascend(next.level);
+    else if (next.level > prev.level) this.rankUpPulse(next.level);
   }
 
-  /** Grow (or rewind) the farm to n correct answers, under the current rank. */
+  /** Point the aura springs at the current rank (and at the glow and gold the answers earned). */
+  private applyAura() {
+    const a = this.aura;
+    const s = this.state;
+    this.rimAmt.target = a.rim ? 1 : 0;
+    this.beamAmt.target = a.beam;
+    this.orbAmt.target = a.orbs ? 1 : 0;
+    this.crownAmt.target = a.crown ? 1 : 0;
+    this.sigilAmt.target = a.sigil ? 1 : 0;
+    this.floatAmt.target = a.lift;
+    this.auraLevel.target = a.aura;
+    this.celestial.target = a.celestial;
+    this.gold.target = Math.max(s.treeGold, a.leafGold);
+    this.glow.target = Math.max(s.treeGlow, a.treeGlow);
+    this.clouds.forEach((c) => (c.s.target = a.clouds >= c.minLevel ? 1 : 0));
+  }
+
+  private snapAura() {
+    for (const sp of [this.floatAmt, this.gold, this.glow, this.auraLevel, this.celestial, this.rimAmt, this.beamAmt, this.orbAmt, this.crownAmt, this.sigilAmt]) sp.snap();
+    this.clouds.forEach((c) => c.s.snap());
+    this.ascendT = -1;
+    this.shockT = -1;
+  }
+
+  /**
+   * The rank reveal: the island rises gently on a swell of light, a column of light flares and
+   * fades to the rank's own, and a gold ring sweeps outward; then everything settles into the
+   * rank's aura. Stronger for higher ranks; brief and still with reduced motion.
+   */
+  private ascend(level: number) {
+    this.ascendT = this.time;
+    this.ascendPower = 0.35 + level * 0.08;
+    this.shockT = this.time + (this.reduced ? 0.1 : 0.7);
+    this.shockPower = 0.45 + level * 0.07;
+  }
+
+  /** Grow (or rewind) the farm to n correct answers. The rank's aura is applied on top. */
   setFarm(n: number, animate = true) {
-    const s = farmState(n, this.rankLevel);
+    const s = farmState(n);
     const prev = this.state;
     this.state = s;
     const on = (key: string, v: boolean, delay = 0) => {
@@ -1355,26 +1409,15 @@ export class World {
     on('cart', s.market, 0.15);
     for (let i = 0; i < 4; i++) on(`banners${i}`, s.banners, i * 0.08);
     for (let i = 0; i < 2; i++) on(`obelisks${i}`, s.obelisks, i * 0.12);
-    this.rimAmt.target = s.level >= 6 ? 1 : 0;
-    this.beamAmt.target = s.beam;
-    this.orbAmt.target = s.orbs ? 1 : 0;
-    this.crownAmt.target = s.crown ? 1 : 0;
-    this.sigilAmt.target = s.sigil ? 1 : 0;
-    if (animate && s.level > prev.level) this.rankUpPulse(s.level);
     on('cropsA', s.crops[0] > 0);
     on('cropsB', s.crops[1] > 0);
     on('cropsC', s.crops[2] > 0);
     this.fields.forEach((f, i) => (f.growth.target = s.crops[i] > 0 ? 1 : 0));
     this.R.target = this.radiusFor(n);
-    this.floatAmt.target = s.level >= 6 ? (s.level >= 8 ? 1 : s.level === 7 ? 0.85 : 0.55) : 0;
     this.tH.target = treeHeight(n, s.bonus);
     this.tC.target = canopyRadius(n, s.bonus);
-    this.gold.target = s.treeGold;
-    this.glow.target = s.treeGlow;
-    this.auraLevel.target = s.level >= 4 ? Math.min(1, (s.level - 3) / 4) : 0;
-    this.celestial.target = s.level >= 8 ? 1 : s.level === 7 ? 0.7 : s.level === 6 ? 0.18 : 0;
     this.blobs.forEach((b) => (b.sp.target = n >= b.minN ? 1 : 0));
-    this.clouds.forEach((c) => (c.s.target = s.level >= c.minLevel ? 1 : 0));
+    this.applyAura();
     if (!animate) this.snapAll();
   }
 
@@ -1383,6 +1426,7 @@ export class World {
     for (const f of this.fields) f.growth.snap();
     for (const sp of [this.R, this.floatAmt, this.tH, this.tC, this.gold, this.glow, this.auraLevel, this.celestial, this.rimAmt, this.beamAmt, this.orbAmt, this.crownAmt, this.sigilAmt]) sp.snap();
     this.shockT = -1;
+    this.ascendT = -1;
     this.blobs.forEach((b) => b.sp.snap());
     this.clouds.forEach((c) => c.s.snap());
   }
@@ -1426,7 +1470,7 @@ export class World {
   /** Opening descent: from the prosperous showcase down to barren soil. */
   startDescent(onDone: () => void) {
     this.mode = 'descent';
-    this.rankLevel = 0;
+    this.aura = rankAura(0);
     if (this.reduced) {
       this.setFarm(0, false);
       this.viewH.snap();
@@ -1584,6 +1628,15 @@ export class World {
       }
     }
 
+    // Rank ascension: a swell that rises and settles (0 → 1 → 0).
+    if (this.ascendT >= 0) {
+      const p = (t - this.ascendT) / (this.reduced ? 0.9 : 2.6);
+      if (p >= 1) {
+        this.ascendT = -1;
+        this.ascendEnv = 0;
+      } else this.ascendEnv = Math.pow(Math.sin(Math.PI * clamp01(p)), 2);
+    } else this.ascendEnv = 0;
+
     // Palette (season) interpolation.
     lerpPalette(this.palette, this.targetPalette, dampT(dt, this.paletteTau));
     const P = this.palette;
@@ -1626,7 +1679,7 @@ export class World {
     plinth.scale.set(R, 1, R);
     const fl = this.floatAmt.v;
     this.underside.scale.y = Math.max(0.001, fl * 3.2);
-    this.island.position.y = Math.sin(t * 0.6) * 0.06 * fl;
+    this.island.position.y = Math.sin(t * 0.6) * 0.06 * fl + (this.reduced ? 0 : this.ascendEnv * 0.32 * this.ascendPower);
     const meadow = this.state.n === 0 ? 0 : Math.min(1, 0.32 + this.state.n * 0.09 + this.state.meadow * 0.3);
     const gr = Math.max(0.001, this.lerpTo('meadowR', meadow * (R - 0.12), dt, 0.45));
     this.grassDisc.scale.set(gr, 1, gr);
@@ -1739,9 +1792,10 @@ export class World {
     });
     // Glow + halo.
     const aura = this.auraLevel.v;
-    const glowAmt = aura * 0.55 + this.glow.v * 0.45;
+    const swell = this.ascendEnv * this.ascendPower;
+    const glowAmt = Math.min(1, aura * 0.55 + this.glow.v * 0.45 + swell * 0.6);
     this.glowSprite.position.set(0, top + C * 0.1, 0);
-    const gs = C * (2.6 + aura * 1.4 + this.glow.v * 1.2) * (1 + Math.sin(this.time * 1.4) * 0.03);
+    const gs = C * (2.6 + aura * 1.4 + this.glow.v * 1.2 + swell * 1.6) * (1 + Math.sin(this.time * 1.4) * 0.03);
     this.glowSprite.scale.set(gs, gs, 1);
     const gm = this.glowSprite.material;
     gm.opacity = glowAmt * 0.75;
@@ -1759,19 +1813,16 @@ export class World {
   private updateMaterials(P: Palette) {
     const M = this.M;
     const gold = this.gold.v;
-    const level = this.state.level;
+    const a = this.aura;
     const cel = this.celestial.v;
     M.grass.color.copy(P.grass);
     M.grassDark.color.copy(P.grassDark);
-    if (level >= 5) {
-      const g = Math.min(0.25, (level - 4) * 0.06) * (1 - P.snow * 0.8);
-      M.grass.color.lerp(INK.gold, g);
-    }
+    if (a.grassGold > 0) M.grass.color.lerp(INK.gold, a.grassGold * (1 - P.snow * 0.8));
     M.soil.color.copy(P.soil);
     M.foliage.color.copy(P.foliage);
     M.foliage2.color.copy(P.foliage2);
-    if (this.state.orchardGold || level >= 6) {
-      const og = this.state.orchardGold ? 0.55 : 0.3;
+    const og = Math.max(this.state.orchardGold ? 0.55 : 0, a.foliageGold);
+    if (og > 0) {
       M.foliage.color.lerp(INK.goldBright, og);
       M.foliage2.color.lerp(INK.gold, og * 0.8);
     }
@@ -1887,7 +1938,7 @@ export class World {
 
   /** The island radius for n answers: the baseline, widened so every part that is up fits with a margin. */
   radiusFor(n: number) {
-    const keys = activeParts(farmState(n, this.rankLevel));
+    const keys = activeParts(farmState(n));
     let need = 0;
     for (const k of keys) need = Math.max(need, ((this.reach.get(k) ?? 0) + EDGE_MARGIN) / this.inscribed);
     return Math.max(islandRadius(n), need);
@@ -1952,7 +2003,7 @@ export class World {
       pos.needsUpdate = true;
     }
     // Aura motes.
-    const aura = Math.max(this.auraLevel.v, this.glow.v);
+    const aura = Math.min(1, Math.max(this.auraLevel.v, this.glow.v) + this.ascendEnv * this.ascendPower * 0.7);
     const am = this.auraMotes.material as THREE.PointsMaterial;
     am.opacity = aura * 0.9;
     this.auraMotes.visible = aura > 0.02;
@@ -1984,7 +2035,7 @@ export class World {
     const H = treeHeight(s.n, s.bonus) + canopyRadius(s.n, s.bonus) * 1.4;
     let viewH = Math.max(5.2, R * 1.3 + H * 0.55);
     let centerY = 0.35 + H * 0.28;
-    if (s.level >= 6) {
+    if (this.aura.lift > 0) {
       viewH += 1.2;
       centerY -= 0.3;
     }

@@ -48,7 +48,7 @@ const state = (page) =>
     return {
       correct: e.correct,
       aura: e.aura,
-      level: window.__af.world.state.level,
+      level: window.__af.world.aura.level,
       seasons: r?.seasons.length ?? 0,
       subs: e.submissions.length,
       farm: window.__af.world.state.n,
@@ -128,7 +128,7 @@ await test('scoring, duplicates (incl. aliases), wrong answers, focus and rapid 
   assert.equal(s.correct, 5);
   assert.equal(s.aura, 500);
   assert.equal(s.farm, 5, 'every answer grows the farm');
-  assert.equal(s.level, 0, 'no rank transformation while playing');
+  assert.equal(s.level, 0, 'no rank aura while playing');
   await submit(page, list[0].toUpperCase());
   await submit(page, 'zzzzqqq');
   s = await state(page);
@@ -387,23 +387,25 @@ await test('stats: first farmer of the day', async (page) => {
   assert.equal(await page.locator('.cmp-bar').count(), 0, 'no chart with nothing to compare');
   assert.equal(await page.locator('.ladder .rung-now').count(), 0, 'no rank on the ladder while pending');
   assert.equal(await page.locator('.ladder-cap').innerText(), 'RANK PENDING');
-  assert.equal(await af(page, () => window.__af.world.state.level), 0, 'no rank transformation while pending');
+  assert.equal(await af(page, () => window.__af.world.aura.level), 0, 'no rank aura while pending');
   assert.equal(await storedTotal(page), 1, 'result stored once');
 });
 
-await test('stats: percentile counts half of the ties; bins by rank; farm transforms to the rank', async (page) => {
+await test('stats: percentile counts half of the ties; bins by rank; the rank changes the aura, not the farm', async (page) => {
   // Player scores 7. Others: 0, 3, 7 (tie), 7 (tie), 12, 44 → (2 lower + ½ × 2 ties) / 6 = 50th → Aura Merchant.
   await seed(page, [0, 3, 7, 7, 12, 44]);
   await finishWith(page, 7);
   await page.waitForSelector('.cmp-headline');
   const t = await cmpText(page);
   assert.match(t, /You finished in the 50th percentile\./, t);
-  assert.match(t, /Ranked against 7 completed harvests, yours included\. Rankings are provisional/);
+  assert.doesNotMatch(t, /Ranked against|provisional|Small samples|would reach|zero correct/i);
   assert.equal(await page.locator('.results-rank').innerText(), 'Aura Merchant');
-  assert.match(await page.locator('.results-stats').innerText(), /50th\s*percentile/);
-  assert.match(await page.locator('.results-status').innerText(), /Provisional · 7 farmers so far/);
-  await page.waitForFunction(() => window.__af.world.state.level === 4, null, { timeout: 5000 });
-  assert.equal(await af(page, () => window.__af.world.state.market), true, 'Merchant market stall raised');
+  assert.doesNotMatch(await page.locator('.results-stats').innerText(), /percentile/);
+  assert.equal(await page.locator('.results-status').count(), 0);
+  const farmBefore = await af(page, () => JSON.stringify(window.__af.world.state));
+  await page.waitForFunction(() => window.__af.world.aura.level === 4, null, { timeout: 5000 });
+  assert.equal(await af(page, () => JSON.stringify(window.__af.world.state)), farmBefore, 'the rank changes the aura, not the farm');
+  assert.equal(await af(page, () => window.__af.world.state.market), false, 'no buildings from the rank');
   const mine = page.locator('.cmp-bar.mine');
   assert.equal(await mine.count(), 1);
   assert.equal(await page.locator('.cmp-bar').nth(4).evaluate((e) => e.classList.contains('mine')), true, 'Merchant bin is the player’s');
@@ -417,7 +419,7 @@ await test('stats: percentile counts half of the ties; bins by rank; farm transf
   assert.match(tip, /The Chosen One/);
   assert.match(tip, /99th percentile and above/);
   assert.match(tip, /14% of today’s farmers/);
-  assert.match(tip, /1 player · 44 correct today/);
+  assert.doesNotMatch(tip, /player|correct today/);
   assert.equal(await mine.count(), 1);
   // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; sample size 7.
   assert.match(t, /\b11\s*Daily average/);
@@ -436,7 +438,7 @@ await test('playing shows aura only; the rank ladder appears with the results', 
   assert.equal(await page.locator('.aura-label').innerText(), 'Aura');
   assert.match(await page.locator('.tb-aura').innerText(), /400\s*Aura/);
   assert.equal(await page.locator('.ladder').count(), 0, 'no ladder while playing');
-  assert.equal((await state(page)).level, 0, 'the farm transforms only at the end');
+  assert.equal((await state(page)).level, 0, 'the rank aura appears only at the end');
   for (let k = 0; k < 4; k++) {
     await expireSeason(page);
     if (k < 3) await waitPlay(page, k + 2);
@@ -445,6 +447,7 @@ await test('playing shows aura only; the rank ladder appears with the results', 
   // 4 correct: 7 of 10 lower → 70th → Aura Lord.
   await page.waitForFunction(() => /Aura Lord/.test(document.querySelector('.ladder .rung-now')?.innerText ?? ''), null, { timeout: 8000 });
   assert.equal(await page.locator('.ladder .rung-past').count(), 5, 'the five ranks below are named');
+  assert.equal(await page.locator('.ladder .rung-name').count(), 9, 'every rank is named, the ones above greyed out');
   assert.match(await page.locator('.ladder').getAttribute('aria-label'), /Rank 6 of 9: Aura Lord/);
   assert.equal(await page.locator('.ladder-cap').innerText(), '3 ABOVE');
 });
@@ -453,12 +456,12 @@ await test('stats: refresh and revisit never double-count; other days stay separ
   await seed(page, [1, 2, 9], { [`d${today() - 1}`]: [5, 5, 5, 5, 5, 5, 5, 5] });
   await finishWith(page, 4);
   await page.waitForSelector('.cmp-headline');
-  assert.match(await cmpText(page), /Ranked against 4 completed harvests/);
+  assert.match(await cmpText(page), /\b4\s*Farmers so far/);
   await page.reload();
   await page.waitForTimeout(800);
   await page.click('text=View Harvest');
   await page.waitForSelector('.cmp-headline', { timeout: 8000 });
-  assert.match(await cmpText(page), /Ranked against 4 completed harvests/);
+  assert.match(await cmpText(page), /\b4\s*Farmers so far/);
   assert.match(await cmpText(page), /You finished in the 66th percentile/);
   await page.goto('about:blank');
   await page.goto(MOCK);
@@ -475,15 +478,15 @@ await test('stats: live update when more farmers finish', async (page) => {
   await page.waitForSelector('.cmp-headline');
   assert.match(await cmpText(page), /You finished in the 0th percentile/);
   assert.equal(await page.locator('.results-rank').innerText(), 'Aura Peasant');
-  assert.match(await page.locator('.cmp-live').innerText(), /Live · provisional/);
+  assert.match(await page.locator('.cmp-live').innerText(), /^Live$/);
   await af(page, (d) => { window.__afStats.add(`d${d}`, 1); window.__afStats.add(`d${d}`, 2); }, today());
   // Coming back to the tab refreshes at once (the 45 s poll does the same while it stays open).
   await af(page, () => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForFunction(() => /Ranked against 4 completed/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
+  await page.waitForFunction(() => /\b4\s*Farmers so far/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
   assert.match(await cmpText(page), /You finished in the 66th percentile/);
-  // Ranks move with the percentile while provisional, and the farm follows.
+  // Ranks move with the percentile while provisional, and the aura follows.
   assert.equal(await page.locator('.results-rank').innerText(), 'Aura Merchant');
-  await page.waitForFunction(() => window.__af.world.state.level === 4, null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__af.world.aura.level === 4, null, { timeout: 5000 });
 });
 
 await test('stats: backend failure shows a notice, keeps the result and sends it when back online', async (page) => {
@@ -526,7 +529,7 @@ await test('stats: share text and image carry the comparison, never the categori
   await page.waitForSelector('.share-modal img', { timeout: 10000 });
   const text = await af(page, async () => (await (await navigator.clipboard.read())[0].getType('text/plain')).text());
   assert.match(text, /Aura Lord — 500 aura \(5 correct\)/);
-  assert.match(text, /75th percentile of 5 farmers · provisional/);
+  assert.match(text, /🌾 75th percentile$/m);
   for (const p of prompts) assert.ok(!text.includes(p), 'no category in share text');
   const size = await page.locator('.share-modal img').evaluate((img) => [img.naturalWidth, img.naturalHeight]);
   assert.deepEqual(size, [1080, 1350]);
@@ -563,7 +566,7 @@ await test('stats: native share sheet gets the heading line once (no separate ti
   assert.equal(sh.title, null);
   assert.equal(sh.files, 1, 'image attached');
   assert.equal(sh.text.match(/AuraFarm · Daily Harvest #\d+/g).length, 1, sh.text);
-  assert.match(sh.text, /0th percentile of 2 farmers · provisional/);
+  assert.match(sh.text, /🌾 0th percentile$/m);
 });
 
 await browser.close();

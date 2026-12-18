@@ -133,12 +133,6 @@ export function rankTitle(view: RankView): string {
   }
 }
 
-/** One line on how settled the rankings are: final, or provisional with the sample size so far. */
-export function statusLine(cmp: HarvestComparison): string {
-  const n = plural(cmp.total, 'farmer', 'farmers');
-  return cmp.final ? `Final ranking · ${n}` : `Provisional · ${n} so far`;
-}
-
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
 /** Percentile statement, "Today's Harvest" histogram and a short secondary row. */
@@ -196,10 +190,6 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
   const growNow = compared && !grown.current;
   if (compared) grown.current = true;
   const readOnly = sentState(harvestIdForDay(day)) === 'readonly';
-  const next = cmp.nextAt !== null && myLevel !== null ? RANKS[myLevel + 1] : null;
-  const closing = cmp.final
-    ? 'Today’s harvest has closed, so these rankings are final.'
-    : 'Rankings are provisional and update as more farmers finish, until the harvest closes at midnight New York time.';
 
   return (
     <section className="compare" aria-label="How your harvest compares">
@@ -223,15 +213,6 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
           <p className="cmp-headline">
             You finished in the <b>{ordinal(cmp.percentileLabel ?? 0)}</b> percentile.
           </p>
-          <p className="cmp-sub">
-            Ranked against {plural(cmp.total, 'completed harvest', 'completed harvests')}, yours included. {closing}
-            {!cmp.final && cmp.total < FEW && <> Small samples move a lot.</>}
-          </p>
-          {!cmp.final && next && cmp.nextAt !== null && (
-            <p className="cmp-next">
-              {plural(cmp.nextAt - cmp.myScore, 'more correct answer', 'more correct answers')} would reach {next.name} right now.
-            </p>
-          )}
         </>
       )}
 
@@ -241,7 +222,7 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
             <h3>Today’s Harvest</h3>
             <span className={`cmp-live${stale ? ' stale' : ''}${cmp.final ? ' final' : ''}`} title={stale ? 'Could not refresh; showing the last numbers' : undefined}>
               <i aria-hidden="true" />
-              {stale ? 'Reconnecting…' : cmp.final ? 'Final rankings' : 'Live · provisional'}
+              {stale ? 'Reconnecting…' : cmp.final ? 'Final rankings' : 'Live'}
             </span>
           </div>
           <div className="cmp-chart" ref={chartRef} onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}>
@@ -250,14 +231,13 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
             {cmp.bins.map((b, i) => {
               const isMine = i === myLevel;
               const h = b.count ? Math.max(4, (b.share * 100 * 100) / top) : 0;
-              const scores = b.scores ? (b.scores[0] === b.scores[1] ? `${b.scores[0]} correct today` : `${b.scores[0]}–${b.scores[1]} correct today`) : 'No one today';
               return (
                 <div className="cmp-col" key={b.level}>
                   <button
                     type="button"
                     className={`cmp-bar${isMine ? ' mine' : ''}${b.count ? '' : ' empty'}${active === i ? ' active' : ''}${growNow ? ' grow' : ''}`}
                     style={{ height: b.count ? `${h}%` : undefined, animationDelay: growNow ? `${i * 45}ms` : undefined }}
-                    aria-label={`${b.name}, ${b.range}: ${b.pct}% of today’s farmers, ${plural(b.count, 'player', 'players')}, ${scores}${isMine ? ' (your rank)' : ''}`}
+                    aria-label={`${b.name}, ${b.range}: ${b.pct}% of today’s farmers${isMine ? ' (your rank)' : ''}`}
                     // Hover (mouse), keyboard focus and tap all open the same tooltip; a second
                     // tap on the same bar closes it. Touch's emulated hover/focus is ignored.
                     onPointerDown={(e) => (pointer.current = e.pointerType)}
@@ -273,7 +253,6 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
                       <strong>{b.name}</strong>
                       <span>{b.range}</span>
                       <span><b>{b.pct}%</b> of today’s farmers</span>
-                      <span>{plural(b.count, 'player', 'players')} · {scores}</span>
                     </div>
                   )}
                 </div>
@@ -285,7 +264,7 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
               <span key={b.level} className={i === myLevel ? 'mine' : undefined}>{b.label}</span>
             ))}
           </div>
-          <p className="cmp-axis-note" aria-hidden="true">Percentile among today’s farmers · 0 = zero correct</p>
+          <p className="cmp-axis-note" aria-hidden="true">Percentile among today’s farmers</p>
         </div>
       )}
 
