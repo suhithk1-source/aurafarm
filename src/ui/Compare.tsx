@@ -271,7 +271,6 @@ export function Compare({ day, state }: { day: number; state: StatsState }) {
       <div className="cmp-row">
         <div><b>{cmp.myScore}</b><span>Your harvest</span></div>
         <div><b>{cmp.mean.toFixed(cmp.mean < 10 && cmp.mean % 1 ? 1 : 0)}</b><span>Daily average</span></div>
-        <div><b>{cmp.total.toLocaleString()}</b><span>{cmp.final ? 'Farmers ranked' : 'Farmers so far'}</span></div>
       </div>
       {rare && mine && (
         <p className="cmp-rare">
