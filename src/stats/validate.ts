@@ -1,4 +1,4 @@
-import { AURA_PER_ANSWER, RANKS, rankFor } from '../config';
+import { AURA_PER_ANSWER } from '../config';
 import { SCORING_VERSION, type HarvestResult } from './types';
 
 const MAX_PER_SEASON = 500;
@@ -22,7 +22,6 @@ export function validateResult(r: HarvestResult, maxPerSeason?: readonly number[
   if (!Number.isInteger(r.correct) || r.correct < 0) return 'bad total';
   if (r.seasons.reduce((a, b) => a + b, 0) !== r.correct) return 'seasons do not add up to the total';
   if (r.aura !== r.correct * AURA_PER_ANSWER) return 'aura does not match the scoring rules';
-  if (r.rank !== rankFor(r.correct).name || !RANKS.some((x) => x.name === r.rank)) return 'rank does not match the score';
   if (r.scoringVersion !== SCORING_VERSION) return 'unknown scoring version';
   if (!Number.isFinite(r.completedAt) || r.completedAt <= 0) return 'bad completion time';
   return null;

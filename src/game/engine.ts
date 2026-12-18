@@ -1,4 +1,4 @@
-import { AURA_PER_ANSWER, rankFor, SEASONS, type Rank, type Season } from '../config';
+import { AURA_PER_ANSWER, SEASONS, type Season } from '../config';
 import { spellOk } from '../bank/compile';
 import type { Category } from '../data/types';
 import { looseKey, Matcher } from './matcher';
@@ -31,7 +31,7 @@ export interface Submission {
 export type SubmitResult =
   | { type: 'empty' }
   | { type: 'closed' }
-  | { type: 'correct'; answer: Answer; corrected: boolean; rankUp: boolean; rank: Rank; complete: boolean }
+  | { type: 'correct'; answer: Answer; corrected: boolean; complete: boolean }
   | { type: 'incorrect'; name: string }
   | { type: 'duplicate'; name: string }
   | { type: 'ambiguous' }
@@ -116,10 +116,6 @@ export class HarvestEngine {
   get aura() {
     return this.answers.length * AURA_PER_ANSWER;
   }
-  get rank() {
-    return rankFor(this.answers.length);
-  }
-
   /** Turn checking on or off (e.g. when the validator turns out to be unreachable). */
   setChecking(on: boolean) {
     this.checking = on;
@@ -135,13 +131,11 @@ export class HarvestEngine {
   }
 
   private credit(round: SeasonRound, season: number, id: string, name: string, t: number, corrected: boolean): SubmitResult {
-    const before = this.rank.level;
     round.used.add(id);
     const answer: Answer = { index: this.answers.length + 1, season, entityId: id, name, t };
     round.answers.push(answer);
     this.answers.push(answer);
-    const rank = this.rank;
-    return { type: 'correct', answer, corrected, rankUp: rank.level > before, rank, complete: round.complete };
+    return { type: 'correct', answer, corrected, complete: round.complete };
   }
 
   submit(season: number, raw: string, t: number): SubmitResult {

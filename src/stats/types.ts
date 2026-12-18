@@ -3,8 +3,11 @@
  * database and Supabase) speak these, so the UI never knows which one it is talking to.
  */
 
-/** Bump when the scoring rules change, so stored results say which rules they used. */
-export const SCORING_VERSION = 2;
+/**
+ * Bump when the scoring rules change, so stored results say which rules they used.
+ * 3: ranks come from the percentile among the day's finishers, so a result no longer carries one.
+ */
+export const SCORING_VERSION = 3;
 
 /** One completed Daily Harvest, as submitted for statistics. No names, no answers. */
 export interface HarvestResult {
@@ -17,7 +20,6 @@ export interface HarvestResult {
   harvestKey: string;
   correct: number;
   aura: number;
-  rank: string;
   /** Correct answers per season: Fall, Winter, Spring, Summer. */
   seasons: [number, number, number, number];
   completedAt: number;
@@ -34,6 +36,11 @@ export interface StatsSnapshot {
   /** Count of completed harvests per exact correct-answer total. */
   scoreCounts: Record<number, number>;
   mine: number | null;
+  /**
+   * The Daily Harvest has closed and these counts are frozen (results sent after closing are
+   * ranked against them but not added). When a backend doesn't say, the close time decides.
+   */
+  final?: boolean;
   /** When the backend computed this (epoch ms). */
   updatedAt: number;
 }

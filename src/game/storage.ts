@@ -28,7 +28,8 @@ export interface HistoryEntry {
   day: number;
   correct: number;
   aura: number;
-  rank: string;
+  /** Older entries kept the fixed-threshold rank; ranks are relative now, so new ones don't. */
+  rank?: string;
 }
 
 export interface Prefs {

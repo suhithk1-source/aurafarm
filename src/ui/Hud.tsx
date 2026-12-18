@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { RANKS, SEASONS, SEASON_LABEL, SEASON_MS, rankProgress } from '../config';
+import { RANKS, SEASONS, SEASON_LABEL, SEASON_MS } from '../config';
 import type { HarvestEngine, SubmitResult } from '../game/engine';
 import type { InsetRefs, Phase } from '../App';
 import { audio } from '../audio/audio';
+import type { StatsState } from './Compare';
 
 export interface Feedback {
   tone: 'good' | 'bad' | 'warn' | 'wait';
@@ -61,6 +62,8 @@ export function Hud(props: {
   prompt: string;
   remaining: number;
   engine: HarvestEngine;
+  /** Today's statistics, for the projected rank. */
+  stats: StatsState;
   feedback: Feedback | null;
   banner: { name: string; key: number } | null;
   reduced: boolean;
@@ -104,10 +107,15 @@ export function Hud(props: {
   };
 
   const urgent = live && props.remaining <= 5000;
-  const level = engine.rank.level;
+  // The rank so far: this running total's percentile among everyone who has already finished
+  // today. It can only firm up as you answer; the final rank is set when the harvest ends.
+  const cmp = props.stats.status === 'ready' ? props.stats.cmp : null;
+  const level = cmp?.level ?? null;
   const top = RANKS.length - 1;
-  const above = top - level;
-  const nextFill = level >= top ? 0 : rankProgress(engine.correct);
+  const above = level === null ? RANKS.length : top - level;
+  const nextFill =
+    level === null || cmp?.nextAt == null ? 0 : Math.max(0, Math.min(1, (engine.correct - cmp.levelFrom) / Math.max(1, cmp.nextAt - cmp.levelFrom)));
+  const rankName = level !== null ? RANKS[level].name : props.stats.status === 'loading' ? '' : 'Unranked';
   const fb = props.feedback;
   const checking = [...engine.pending.values()].filter((p) => p.season === season).length;
 
@@ -150,7 +158,7 @@ export function Hud(props: {
         <div className="hud-pill tb-aura">
           <span className="tb-aura-text">
             <span className="aura-num" key={plus}>{engine.aura.toLocaleString()}</span>
-            <span className="rank-name">{engine.rank.name}</span>
+            <span className="rank-name">{rankName}</span>
           </span>
           <span className="aura-orb" aria-hidden="true" />
           <span className="sr-only">aura</span>
@@ -163,12 +171,16 @@ export function Hud(props: {
       <nav
         className="ladder"
         ref={props.refs.left}
-        aria-label={`Rank ${level + 1} of ${RANKS.length}: ${engine.rank.name}. ${above ? `${above} more above.` : 'Top rank.'}`}
+        aria-label={
+          level === null || !cmp
+            ? 'Rank: worked out from your percentile among today’s farmers once others have finished.'
+            : `Rank so far ${level + 1} of ${RANKS.length}: ${RANKS[level].name}, against ${cmp.others.toLocaleString()} ${cmp.others === 1 ? 'farmer' : 'farmers'} who finished today. ${above ? `${above} more above.` : 'Top rank.'}`
+        }
       >
-        <span className="ladder-cap" aria-hidden="true">{above ? `${above} above` : 'Summit'}</span>
+        <span className="ladder-cap" aria-hidden="true">{level === null ? 'Ranked vs. today' : above ? `${above} above` : 'Summit'}</span>
         <ol aria-hidden="true">
           {[...RANKS].reverse().map((r) => {
-            const state = r.level === level ? 'now' : r.level < level ? 'past' : r.level === level + 1 ? 'next' : 'locked';
+            const state = level === null ? 'locked' : r.level === level ? 'now' : r.level < level ? 'past' : r.level === level + 1 ? 'next' : 'locked';
             return (
               <li key={r.level} className={`rung rung-${state}${r.level === top ? ' rung-top' : ''}`}>
                 <i className="box">
@@ -187,7 +199,7 @@ export function Hud(props: {
 
       {showBanner && props.banner && (
         <div className="rank-banner" key={props.banner.key} role="status">
-          <span className="rb-kicker">New rank</span>
+          <span className="rb-kicker">Rank so far</span>
           <span className="rb-name">{props.banner.name}</span>
         </div>
       )}

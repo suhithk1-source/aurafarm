@@ -48,7 +48,8 @@ const state = (page) =>
     return {
       correct: e.correct,
       aura: e.aura,
-      rank: e.rank.name,
+      rank: document.querySelector('.rank-name')?.textContent ?? '',
+      level: window.__af.world.state.level,
       seasons: r?.seasons.length ?? 0,
       subs: e.submissions.length,
       farm: window.__af.world.state.n,
@@ -127,8 +128,8 @@ await test('scoring, duplicates (incl. aliases), wrong answers, focus and rapid 
   let s = await state(page);
   assert.equal(s.correct, 5);
   assert.equal(s.aura, 500);
-  assert.equal(s.rank, 'Aura Peasant', 'five answers reach the first rank');
   assert.equal(s.farm, 5, 'every answer grows the farm');
+  assert.equal(s.level, 0, 'no rank transformation while playing');
   await submit(page, list[0].toUpperCase());
   await submit(page, 'zzzzqqq');
   s = await state(page);
@@ -248,6 +249,7 @@ await test('how to play opens and closes', async (page) => {
   await page.goto(URL);
   await page.click('text=How to Play');
   await page.waitForSelector('text=Name something that has a handle');
+  assert.match(await page.locator('.howto-ranks').innerText(), /The Chosen One\s*99th and above[\s\S]*Aura Peasant\s*Below 10th[\s\S]*Aura Bankruptcy\s*Zero correct/);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.modal').count(), 0);
 });
@@ -377,52 +379,76 @@ await test('stats: first farmer of the day', async (page) => {
   await seed(page, []);
   await finishWith(page, 3);
   await page.waitForSelector('.cmp-headline');
+  await page.waitForFunction(() => /first farmer/.test(document.querySelector('.compare').innerText), null, { timeout: 8000 });
   const t = await cmpText(page);
   assert.match(t, /You’re the first farmer to finish today’s harvest!/);
-  assert.match(t, /More results will appear as other farmers finish\./);
-  assert.doesNotMatch(t, /outgrew/i);
-  assert.equal(await page.locator('.cmp-bar').count(), 9, 'all nine bins present');
-  assert.equal(await page.locator('.cmp-bar.empty').count(), 8, 'empty bins stay empty');
+  assert.match(t, /Your competitive rank is pending until other farmers finish\./);
+  assert.doesNotMatch(t, /percentile\./i);
+  assert.equal(await page.locator('.results-rank').innerText(), 'Rank pending');
+  assert.equal(await page.locator('.cmp-bar').count(), 0, 'no chart with nothing to compare');
+  assert.equal(await af(page, () => window.__af.world.state.level), 0, 'no rank transformation while pending');
   assert.equal(await storedTotal(page), 1, 'result stored once');
 });
 
-await test('stats: percentile excludes self, ties are not outgrown, bins and highlight', async (page) => {
-  // Player scores 7. Others: 0, 3, 7 (tie), 7 (tie), 12, 44 (Chosen One, over 40).
+await test('stats: percentile counts half of the ties; bins by rank; farm transforms to the rank', async (page) => {
+  // Player scores 7. Others: 0, 3, 7 (tie), 7 (tie), 12, 44 → (2 lower + ½ × 2 ties) / 6 = 50th → Aura Merchant.
   await seed(page, [0, 3, 7, 7, 12, 44]);
   await finishWith(page, 7);
   await page.waitForSelector('.cmp-headline');
   const t = await cmpText(page);
-  assert.match(t, /You outgrew 33% of today’s farmers\./, t); // 2 of 6 others strictly lower
-  assert.match(t, /Based on 7 completed harvests\. Results update as more farmers finish\./);
+  assert.match(t, /You finished in the 50th percentile\./, t);
+  assert.match(t, /Ranked against 7 completed harvests, yours included\. Rankings are provisional/);
+  assert.equal(await page.locator('.results-rank').innerText(), 'Aura Merchant');
+  assert.match(await page.locator('.results-stats').innerText(), /50th\s*percentile/);
+  assert.match(await page.locator('.results-status').innerText(), /Provisional · 7 farmers so far/);
+  await page.waitForFunction(() => window.__af.world.state.level === 4, null, { timeout: 5000 });
+  assert.equal(await af(page, () => window.__af.world.state.market), true, 'Merchant market stall raised');
   const mine = page.locator('.cmp-bar.mine');
   assert.equal(await mine.count(), 1);
-  assert.equal(await page.locator('.cmp-bar').nth(1).evaluate((e) => e.classList.contains('mine')), true, '5–9 bin is the player’s');
+  assert.equal(await page.locator('.cmp-bar').nth(4).evaluate((e) => e.classList.contains('mine')), true, 'Merchant bin is the player’s');
   assert.match(await mine.innerText(), /YOU/);
-  assert.equal(await page.locator('.cmp-bar').nth(8).evaluate((e) => e.classList.contains('empty')), false, '44 counted as The Chosen One');
+  // 0 → Bankruptcy, 3 → Apprentice, 7×3 → Merchant, 12 → Lord, 44 → The Chosen One.
+  const empty = await page.locator('.cmp-bar').evaluateAll((els) => els.map((e) => e.classList.contains('empty')));
+  assert.deepEqual(empty, [false, true, false, true, false, false, true, true, false]);
   // Tooltip on hover; the player's bar stays highlighted.
   await page.locator('.cmp-bar').nth(8).hover();
   const tip = await page.locator('.cmp-tip').innerText();
   assert.match(tip, /The Chosen One/);
-  assert.match(tip, /40\+ correct answers/);
+  assert.match(tip, /99th percentile and above/);
   assert.match(tip, /14% of today’s farmers/);
-  assert.match(tip, /1 player\b/);
+  assert.match(tip, /1 player · 44 correct today/);
   assert.equal(await mine.count(), 1);
-  // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; rank share 3/7 → 43%.
+  // Secondary row: average of 0,3,7,7,7,12,44 = 11.4 → 11; sample size 7.
   assert.match(t, /\b11\s*Daily average/);
-  assert.match(t, /43%\s*Achieved your rank/);
+  assert.match(t, /\b7\s*Farmers so far/);
+});
+
+await test('stats: the rank so far shows while playing, against today’s finishers', async (page) => {
+  await seed(page, [0, 1, 1, 2, 2, 2, 3, 9, 9, 30]);
+  await page.goto(MOCK);
+  await page.waitForTimeout(800);
+  await page.click('.btn-primary');
+  await page.waitForFunction(() => document.querySelector('.hud-play'), null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('.rank-name')?.textContent === 'Aura Bankruptcy', null, { timeout: 8000 });
+  const s0 = await state(page);
+  for (const a of s0.answers[0].slice(0, 4)) await submit(page, a);
+  // 4 correct: 7 of 10 lower → 70th → Aura Lord so far.
+  await page.waitForFunction(() => document.querySelector('.rank-name')?.textContent === 'Aura Lord', null, { timeout: 5000 });
+  assert.match(await page.locator('.ladder').getAttribute('aria-label'), /Rank so far 6 of 9: Aura Lord, against 10 farmers/);
+  assert.equal((await state(page)).level, 0, 'the farm transforms only at the end');
 });
 
 await test('stats: refresh and revisit never double-count; other days stay separate', async (page) => {
   await seed(page, [1, 2, 9], { [`d${today() - 1}`]: [5, 5, 5, 5, 5, 5, 5, 5] });
   await finishWith(page, 4);
   await page.waitForSelector('.cmp-headline');
-  assert.match(await cmpText(page), /Based on 4 completed harvests/);
+  assert.match(await cmpText(page), /Ranked against 4 completed harvests/);
   await page.reload();
   await page.waitForTimeout(800);
   await page.click('text=View Harvest');
   await page.waitForSelector('.cmp-headline', { timeout: 8000 });
-  assert.match(await cmpText(page), /Based on 4 completed harvests/);
-  assert.match(await cmpText(page), /You outgrew 67% of today’s farmers/);
+  assert.match(await cmpText(page), /Ranked against 4 completed harvests/);
+  assert.match(await cmpText(page), /You finished in the 66th percentile/);
   await page.goto('about:blank');
   await page.goto(MOCK);
   await page.waitForTimeout(800);
@@ -436,13 +462,17 @@ await test('stats: live update when more farmers finish', async (page) => {
   await seed(page, [10]);
   await finishWith(page, 5);
   await page.waitForSelector('.cmp-headline');
-  assert.match(await cmpText(page), /You outgrew 0% of today’s farmers/);
-  assert.match(await page.locator('.cmp-live').innerText(), /Live harvest statistics/);
+  assert.match(await cmpText(page), /You finished in the 0th percentile/);
+  assert.equal(await page.locator('.results-rank').innerText(), 'Aura Peasant');
+  assert.match(await page.locator('.cmp-live').innerText(), /Live · provisional/);
   await af(page, (d) => { window.__afStats.add(`d${d}`, 1); window.__afStats.add(`d${d}`, 2); }, today());
   // Coming back to the tab refreshes at once (the 45 s poll does the same while it stays open).
   await af(page, () => document.dispatchEvent(new Event('visibilitychange')));
-  await page.waitForFunction(() => /Based on 4 completed/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
-  assert.match(await cmpText(page), /You outgrew 67% of today’s farmers/);
+  await page.waitForFunction(() => /Ranked against 4 completed/.test(document.querySelector('.compare').innerText), null, { timeout: 5000 });
+  assert.match(await cmpText(page), /You finished in the 66th percentile/);
+  // Ranks move with the percentile while provisional, and the farm follows.
+  assert.equal(await page.locator('.results-rank').innerText(), 'Aura Merchant');
+  await page.waitForFunction(() => window.__af.world.state.level === 4, null, { timeout: 5000 });
 });
 
 await test('stats: backend failure shows a notice, keeps the result and sends it when back online', async (page) => {
@@ -458,7 +488,7 @@ await test('stats: backend failure shows a notice, keeps the result and sends it
     window.dispatchEvent(new Event('online'));
   });
   await page.waitForSelector('.cmp-headline', { timeout: 8000 });
-  assert.match(await cmpText(page), /You outgrew 50% of today’s farmers/);
+  assert.match(await cmpText(page), /You finished in the 50th percentile/);
   assert.equal(await storedTotal(page), 3);
   assert.equal(await af(page, () => JSON.parse(localStorage.getItem('aurafarm:v2:stats-queue')).length), 0);
 });
@@ -467,7 +497,12 @@ await test('stats: no statistics service → honest notice, game unaffected', as
   await finishWith(page, 2, `http://localhost:${PORT}/?debug&stats=off`);
   await page.waitForFunction(() => /temporarily unavailable/.test(document.querySelector('.compare')?.innerText ?? ''), null, { timeout: 15000 });
   assert.equal(await page.locator('.cmp-chart').count(), 0);
-  assert.equal(await page.locator('.results-rank').innerText(), 'Aura Bankruptcy');
+  assert.equal(await page.locator('.results-rank').innerText(), 'Rank unavailable');
+});
+
+await test('stats: zero correct is Aura Bankruptcy even without statistics', async (page) => {
+  await finishWith(page, 0, `http://localhost:${PORT}/?debug&stats=off`);
+  await page.waitForFunction(() => document.querySelector('.results-rank')?.textContent === 'Aura Bankruptcy', null, { timeout: 15000 });
 });
 
 await test('stats: share text and image carry the comparison, never the categories', async (page) => {
@@ -479,7 +514,8 @@ await test('stats: share text and image carry the comparison, never the categori
   await page.click('text=Share Harvest');
   await page.waitForSelector('.share-modal img', { timeout: 10000 });
   const text = await af(page, async () => (await (await navigator.clipboard.read())[0].getType('text/plain')).text());
-  assert.match(text, /Outgrew 75% of today’s farmers/);
+  assert.match(text, /Aura Lord — 500 aura \(5 correct\)/);
+  assert.match(text, /75th percentile of 5 farmers · provisional/);
   for (const p of prompts) assert.ok(!text.includes(p), 'no category in share text');
   const size = await page.locator('.share-modal img').evaluate((img) => [img.naturalWidth, img.naturalHeight]);
   assert.deepEqual(size, [1080, 1350]);
@@ -491,11 +527,12 @@ await test('stats: mobile tap shows the tooltip', async (page) => {
   await page.waitForSelector('.cmp-headline');
   if (await page.locator('.results.collapsed').count()) await page.locator('.sheet-handle').tap();
   await page.waitForTimeout(500);
-  await page.locator('.cmp-bar').nth(2).scrollIntoViewIfNeeded();
-  await page.locator('.cmp-bar').nth(2).tap();
+  await page.locator('.cmp-bar').nth(3).scrollIntoViewIfNeeded();
+  await page.locator('.cmp-bar').nth(3).tap();
   const tip = await page.locator('.cmp-tip').innerText();
-  assert.match(tip, /Aura Apprentice/);
-  assert.match(tip, /10–14 correct answers/);
+  // 0 → Bankruptcy, 6 → Harvester (33rd), 12 → Merchant, 22 → The Chosen One.
+  assert.match(tip, /Aura Harvester/);
+  assert.match(tip, /25th–50th percentile/);
   assert.match(tip, /25% of today’s farmers/);
   await page.locator('.results-title').tap();
   assert.equal(await page.locator('.cmp-tip').count(), 0, 'tapping elsewhere closes it');
@@ -515,7 +552,7 @@ await test('stats: native share sheet gets the heading line once (no separate ti
   assert.equal(sh.title, null);
   assert.equal(sh.files, 1, 'image attached');
   assert.equal(sh.text.match(/AuraFarm · Daily Harvest #\d+/g).length, 1, sh.text);
-  assert.match(sh.text, /Outgrew 0% of today’s farmers/);
+  assert.match(sh.text, /0th percentile of 2 farmers · provisional/);
 });
 
 await browser.close();

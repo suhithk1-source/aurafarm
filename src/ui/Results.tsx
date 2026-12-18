@@ -4,10 +4,11 @@ import type { HarvestEngine } from '../game/engine';
 import type { World } from '../scene/World';
 import type { InsetRefs } from '../App';
 import { hms, RANK_QUIPS, useCountdown } from './util';
-import { Compare, useHarvestStats } from './Compare';
+import { Compare, rankTitle, rankView, statusLine, type StatsState } from './Compare';
+import { ordinal } from '../stats/compute';
 import { renderShareImage, shareHarvest, shareText, type ShareOutcome } from './share';
 
-export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEngine; world: World; streak: number }) {
+export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEngine; stats: StatsState; world: World; streak: number }) {
   const { engine, world } = props;
   const [toast, setToast] = useState<string | null>(null);
   const [preview, setPreview] = useState<Extract<ShareOutcome, { kind: 'preview' }> | null>(null);
@@ -32,13 +33,13 @@ export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEn
   const [busy, setBusy] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(() => window.innerWidth >= 820);
   const left = useCountdown();
-  const rank = engine.rank;
-  const stats = useHarvestStats(props.day, engine.correct);
+  const stats = props.stats;
+  const view = rankView(stats, engine.correct);
   const cmp = stats.status === 'ready' ? stats.cmp : null;
-  const cmpRef = useRef(cmp);
-  cmpRef.current = cmp;
+  const viewRef = useRef(view);
+  viewRef.current = view;
   // What the share card shows; a change means the pre-rendered image is out of date.
-  const cmpKey = cmp ? `${cmp.total}:${cmp.percentileLabel}:${cmp.bins.map((b) => b.count).join(',')}` : '';
+  const cmpKey = `${rankTitle(view)}:${cmp ? `${cmp.total}:${cmp.final}:${cmp.percentileLabel}:${cmp.bins.map((b) => b.count).join(',')}` : stats.status}`;
 
   useEffect(() => {
     if (!toast) return;
@@ -52,7 +53,7 @@ export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEn
   useEffect(() => {
     imageRef.current = null;
     const id = window.setTimeout(() => {
-      const p = renderShareImage(world, engine, props.day, cmpRef.current);
+      const p = renderShareImage(world, engine, props.day, viewRef.current);
       imageRef.current = p;
       p.catch(() => imageRef.current === p && (imageRef.current = null));
     }, 1600);
@@ -62,8 +63,8 @@ export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEn
   const share = async () => {
     setBusy(true);
     try {
-      imageRef.current ??= renderShareImage(world, engine, props.day, cmpRef.current);
-      const outcome = await shareHarvest(imageRef.current, shareText(engine, props.day, cmpRef.current), props.day);
+      imageRef.current ??= renderShareImage(world, engine, props.day, viewRef.current);
+      const outcome = await shareHarvest(imageRef.current, shareText(engine, props.day, viewRef.current), props.day);
       if (outcome.kind === 'done') setToast(outcome.message);
       else setPreview(outcome);
     } catch {
@@ -81,13 +82,30 @@ export function Results(props: { refs: InsetRefs; day: number; engine: HarvestEn
           <span />
         </button>
         <h2 className="results-title">Harvest Complete</h2>
-        <div className="results-rank">{rank.name}</div>
+        <div className={`results-rank${view.kind === 'ranked' ? '' : ' muted'}`} aria-live="polite">{rankTitle(view)}</div>
         <div className="results-stats">
           <span><b>{engine.aura.toLocaleString()}</b> aura</span>
           <span className="sep" aria-hidden="true">·</span>
           <span><b>{engine.correct}</b> correct</span>
+          {cmp && cmp.percentileLabel !== null && (
+            <>
+              <span className="sep" aria-hidden="true">·</span>
+              <span><b>{ordinal(cmp.percentileLabel)}</b> percentile</span>
+            </>
+          )}
         </div>
-        <p className="results-quip">{RANK_QUIPS[rank.level]}</p>
+        {cmp && cmp.others > 0 && (
+          <p className={`results-status${cmp.final ? ' final' : ''}`}>{statusLine(cmp)}</p>
+        )}
+        <p className="results-quip">
+          {view.kind === 'ranked'
+            ? RANK_QUIPS[view.rank.level]
+            : view.kind === 'pending'
+              ? 'Your competitive rank is pending until another farmer finishes.'
+              : view.kind === 'loading'
+                ? 'Comparing your harvest with today’s farmers…'
+                : 'Your rank appears once today’s statistics can be reached.'}
+        </p>
         <Compare day={props.day} state={stats} />
         <div className="season-breakdown" role="table" aria-label="Correct answers by season">
           {engine.rounds.map((r, i) => (

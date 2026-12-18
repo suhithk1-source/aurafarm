@@ -50,10 +50,16 @@ export class SupabaseBackend implements StatsBackend {
     await this.session();
     const { data, error } = await this.client.rpc('harvest_stats', { p_harvest_id: harvestId });
     if (error) throw new Error(error.message);
-    const d = data as { score_counts?: Record<string, number>; mine?: number | null; updated_at?: number };
+    const d = data as { score_counts?: Record<string, number>; mine?: number | null; final?: boolean; updated_at?: number };
     const scoreCounts: Record<number, number> = {};
     for (const [k, v] of Object.entries(d?.score_counts ?? {})) scoreCounts[Number(k)] = Number(v);
-    return { harvestId, scoreCounts, mine: d?.mine ?? null, updatedAt: Number(d?.updated_at) || Date.now() };
+    return {
+      harvestId,
+      scoreCounts,
+      mine: d?.mine ?? null,
+      ...(typeof d?.final === 'boolean' ? { final: d.final } : {}),
+      updatedAt: Number(d?.updated_at) || Date.now(),
+    };
   }
 }
 

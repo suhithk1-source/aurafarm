@@ -2,27 +2,42 @@ import { SEASONS, SEASON_LABEL } from '../config';
 import type { HarvestEngine } from '../game/engine';
 import type { World } from '../scene/World';
 import { RANK_QUIPS } from './util';
-import type { HarvestComparison } from '../stats/compute';
+import { ordinal, type HarvestComparison } from '../stats/compute';
+import type { RankView } from './Compare';
 
 const SEASON_EMOJI = ['🍂', '❄️', '🌱', '☀️'];
 const SEASON_DOT = ['#c9772f', '#8fb0cc', '#8fbf6a', '#e2b445'];
 
-/** One line comparing the player with today's other farmers, or null without statistics. */
-export function comparisonLine(cmp: HarvestComparison | null | undefined): string | null {
-  if (!cmp) return null;
-  if (cmp.first) return 'First farmer to finish today’s harvest';
-  if (cmp.others === 0) return null; // nothing to compare with, and not confirmed first
-  return `Outgrew ${cmp.percentileLabel}% of today’s farmers`;
+const viewCmp = (view?: RankView | null): HarvestComparison | null =>
+  view && (view.kind === 'ranked' || view.kind === 'pending') ? view.cmp : null;
+
+/** The rank to print: its name, "Rank pending", or null while it isn't known. */
+export function shareRank(view?: RankView | null): string | null {
+  if (view?.kind === 'ranked') return view.rank.name;
+  if (view?.kind === 'pending') return 'Rank pending';
+  return null;
 }
 
-export function shareText(engine: HarvestEngine, day: number, cmp?: HarvestComparison | null) {
+/** One line placing the player among today's other farmers, or null without statistics. */
+export function comparisonLine(view?: RankView | null): string | null {
+  const cmp = viewCmp(view);
+  if (!cmp) return null;
+  if (cmp.others === 0) return cmp.first ? 'First farmer to finish today’s harvest' : null;
+  const n = `${cmp.total.toLocaleString()} ${cmp.total === 1 ? 'farmer' : 'farmers'}`;
+  return `${ordinal(cmp.percentileLabel ?? 0)} percentile of ${n}${cmp.final ? '' : ' · provisional'}`;
+}
+
+export function shareText(engine: HarvestEngine, day: number, view?: RankView | null) {
   const per = engine.rounds.map((r, i) => `${SEASON_EMOJI[i]} ${r.answers.length}`).join('  ');
-  const line = comparisonLine(cmp);
-  return `AuraFarm · Daily Harvest #${day}\n${engine.rank.name} — ${engine.aura.toLocaleString()} aura (${engine.correct} correct)\n${per}${line ? `\n🌾 ${line}` : ''}`;
+  const line = comparisonLine(view);
+  const rank = shareRank(view);
+  const score = `${engine.aura.toLocaleString()} aura (${engine.correct} correct)`;
+  return `AuraFarm · Daily Harvest #${day}\n${rank ? `${rank} — ${score}` : score}\n${per}${line ? `\n🌾 ${line}` : ''}`;
 }
 
 /** Compose the 1080×1350 share card: the farm is the hero; no categories or answers. */
-export async function renderShareImage(world: World, engine: HarvestEngine, day: number, cmp?: HarvestComparison | null): Promise<Blob> {
+export async function renderShareImage(world: World, engine: HarvestEngine, day: number, view?: RankView | null): Promise<Blob> {
+  const cmp = viewCmp(view);
   await Promise.all([
     document.fonts?.load('800 120px "Fraunces Variable"'),
     document.fonts?.load('600 30px "Manrope Variable"'),
@@ -54,7 +69,7 @@ export async function renderShareImage(world: World, engine: HarvestEngine, day:
   spaced(c, `DAILY HARVEST  #${day}`, W / 2, 226, 6);
 
   // Results card.
-  const line = comparisonLine(cmp);
+  const line = comparisonLine(view);
   const withChart = !!cmp && cmp.others > 0;
   const cardH = line ? (withChart ? 420 : 340) : 300;
   const cardY = H - 40 - cardH;
@@ -75,7 +90,7 @@ export async function renderShareImage(world: World, engine: HarvestEngine, day:
 
   c.fillStyle = '#304b38';
   c.font = '800 72px "Fraunces Variable", Georgia, serif';
-  c.fillText(engine.rank.name, W / 2, cardY + 108);
+  c.fillText(shareRank(view) ?? 'Harvest complete', W / 2, cardY + 108);
   c.font = '700 40px "Manrope Variable", "Manrope", system-ui, sans-serif';
   c.fillStyle = '#2b2a25';
   c.fillText(`${engine.aura.toLocaleString()} aura  ·  ${engine.correct} correct`, W / 2, cardY + 172);
@@ -105,7 +120,7 @@ export async function renderShareImage(world: World, engine: HarvestEngine, day:
   } else {
     c.font = 'italic 500 26px "Manrope Variable", "Manrope", system-ui, sans-serif';
     c.fillStyle = '#6d6a5c';
-    c.fillText(RANK_QUIPS[engine.rank.level] ?? '', W / 2, cardY + 274);
+    c.fillText(view?.kind === 'ranked' ? RANK_QUIPS[view.rank.level] ?? '' : '', W / 2, cardY + 274);
   }
 
   return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png'));
@@ -181,7 +196,7 @@ function drawMiniHistogram(c: CanvasRenderingContext2D, cmp: HarvestComparison, 
   c.fillRect(x0 - 6, y + 1, n * bw + (n - 1) * gap + 12, 2);
   cmp.bins.forEach((b, i) => {
     const h = b.count ? Math.max(6, (b.share / max) * maxH) : 3;
-    const mine = i === cmp.myLevel;
+    const mine = i === cmp.level;
     c.fillStyle = mine ? '#d4b46a' : b.count ? '#8fa676' : 'rgba(143,166,118,0.35)';
     roundRect(c, x0 + i * (bw + gap), y - h, bw, h, Math.min(7, h / 2));
     c.fill();

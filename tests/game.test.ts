@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CATEGORIES, CATEGORY_BY_ID, LEGACY_HARVESTS, TIERS, harvestCategories } from '../src/data/harvests';
 import { Matcher } from '../src/game/matcher';
 import { HarvestEngine } from '../src/game/engine';
-import { rankFor, rankProgress, RANKS } from '../src/config';
+import { RANKS } from '../src/config';
 import { dayNumber, dayStartsAt, harvestForDay, msUntilNextDay } from '../src/game/daily';
 import { farmState, growthFor } from '../src/game/growth';
 import { normalize, compact, variants } from '../src/game/normalize';
@@ -125,7 +125,7 @@ describe('engine', () => {
   const cats = harvestCategories(LEGACY_HARVESTS[0]);
   it('scores, rejects duplicates by entity and tracks rank', () => {
     const e = new HarvestEngine(cats);
-    expect(e.submit(0, 'France', 100)).toMatchObject({ type: 'correct', rankUp: false });
+    expect(e.submit(0, 'France', 100)).toMatchObject({ type: 'correct' });
     expect(e.submit(0, 'france', 200)).toMatchObject({ type: 'duplicate' });
     expect(e.submit(0, 'Holland', 300)).toMatchObject({ type: 'correct' });
     expect(e.submit(0, 'The Netherlands', 400)).toMatchObject({ type: 'duplicate', name: 'Netherlands' });
@@ -133,7 +133,7 @@ describe('engine', () => {
     expect(e.submit(0, 'qwerty', 600)).toMatchObject({ type: 'unrecognized' });
     expect(e.submit(0, '   ', 600)).toMatchObject({ type: 'empty' });
     expect(e.aura).toBe(200);
-    expect(e.rank.name).toBe('Aura Bankruptcy');
+    expect(e).not.toHaveProperty('rank'); // ranks are relative: worked out from the day's statistics
   });
 
   it('carries aura across seasons and detects category completion', () => {
@@ -145,7 +145,6 @@ describe('engine', () => {
     expect(e.submit(0, 'France', 2)).toMatchObject({ type: 'closed' });
     expect(e.submit(1, 'Titanic', 3)).toMatchObject({ type: 'correct' });
     expect(e.correct).toBe(10);
-    expect(e.rank.name).toBe('Aura Apprentice');
   });
 
   it('replays to an identical state', () => {
@@ -166,39 +165,46 @@ describe('engine', () => {
 });
 
 describe('ranks and growth', () => {
-  it('uses five answers per rank with The Chosen One at 40', () => {
+  it('has nine ranks, from Aura Bankruptcy to The Chosen One', () => {
     expect(RANKS).toHaveLength(9);
-    const expectAt: [number, string][] = [
-      [0, 'Aura Bankruptcy'], [4, 'Aura Bankruptcy'], [5, 'Aura Peasant'], [9, 'Aura Peasant'],
-      [10, 'Aura Apprentice'], [14, 'Aura Apprentice'], [15, 'Aura Harvester'], [19, 'Aura Harvester'],
-      [20, 'Aura Merchant'], [24, 'Aura Merchant'], [25, 'Aura Lord'], [29, 'Aura Lord'],
-      [30, 'Aura Emperor'], [34, 'Aura Emperor'], [35, 'Aura Messiah'], [39, 'Aura Messiah'],
-      [40, 'The Chosen One'], [75, 'The Chosen One'],
-    ];
-    for (const [n, name] of expectAt) expect(rankFor(n).name, String(n)).toBe(name);
-    expect(rankProgress(0)).toBe(0);
-    expect(rankProgress(12)).toBeCloseTo(0.4);
-    expect(rankProgress(40)).toBe(1);
+    expect(RANKS[0].name).toBe('Aura Bankruptcy');
+    expect(RANKS[8]).toMatchObject({ name: 'The Chosen One', minPercentile: 99 });
   });
-  it('grows the farm on every answer, with a major change every fifth', () => {
+  it('grows the farm on every answer while playing', () => {
     for (let n = 1; n <= 60; n++) expect(growthFor(n).label.length).toBeGreaterThan(0);
-    // Growth happens inside Aura Bankruptcy too.
-    for (let n = 1; n <= 4; n++) expect(JSON.stringify(farmState(n))).not.toBe(JSON.stringify(farmState(n - 1)));
-    // The homestead and rank set pieces change only on rank-ups.
-    const houseAt = Array.from({ length: 41 }, (_, n) => farmState(n).house);
-    for (let n = 1; n <= 40; n++) if (houseAt[n] !== houseAt[n - 1]) expect(n % 5, `house changed at ${n}`).toBe(0);
+    for (let n = 1; n <= 60; n++) expect(JSON.stringify(farmState(n)), String(n)).not.toBe(JSON.stringify(farmState(n - 1)));
     expect(farmState(5).house).toBe(1);
     expect(farmState(10)).toMatchObject({ house: 2, path: true });
     expect(farmState(15).windmill).toBe(true);
-    expect(farmState(20).market).toBe(true);
-    expect(farmState(24).banners).toBe(false);
-    expect(farmState(25)).toMatchObject({ house: 3, banners: true });
-    expect(farmState(30)).toMatchObject({ house: 4, obelisks: true });
-    expect(farmState(35)).toMatchObject({ islets: true, orbs: true });
-    expect(farmState(39)).toMatchObject({ house: 4, crown: false });
-    expect(farmState(40)).toMatchObject({ house: 5, crown: true, sigil: true, beam: 1 });
     expect(farmState(50).bonus + farmState(50).stars).toBeGreaterThan(farmState(40).bonus + farmState(40).stars);
     expect(farmState(0).orchard).toBe(0);
+  });
+  it('keeps the rank set pieces for the final transformation', () => {
+    // However many answers, play alone never builds them: they come from the percentile.
+    for (let n = 0; n <= 80; n++) {
+      expect(farmState(n), String(n)).toMatchObject({ level: 0, market: false, banners: false, obelisks: false, islets: false, orbs: false, crown: false, sigil: false, beam: 0 });
+      expect(farmState(n).house).toBeLessThanOrEqual(2);
+    }
+  });
+  it('applies each rank’s transformation on top of the answer growth', () => {
+    expect(farmState(0, 1).house).toBe(1);
+    expect(farmState(1, 2)).toMatchObject({ house: 2, path: true });
+    expect(farmState(1, 3)).toMatchObject({ windmill: true });
+    expect(farmState(1, 4).market).toBe(true);
+    expect(farmState(1, 5)).toMatchObject({ house: 3, banners: true, treeGold: 1, market: true });
+    expect(farmState(1, 6)).toMatchObject({ house: 4, obelisks: true });
+    expect(farmState(1, 7)).toMatchObject({ islets: true, orbs: true });
+    expect(farmState(1, 8)).toMatchObject({ house: 5, crown: true, sigil: true, beam: 1, treeGlow: 1, level: 8 });
+    // A low rank never takes away what the answers grew.
+    expect(farmState(30, 1)).toMatchObject({ house: 2, windmill: true, treeGold: 1 });
+    for (const n of [0, 7, 22, 45]) {
+      for (let lv = 0; lv <= 8; lv++) {
+        const a = farmState(n);
+        const b = farmState(n, lv);
+        expect([b.orchard, b.stars, b.bonus, b.barn], `${n}/${lv}`).toEqual([a.orchard, a.stars, a.bonus, a.barn]);
+        expect(b.house).toBeGreaterThanOrEqual(a.house);
+      }
+    }
   });
 });
 
